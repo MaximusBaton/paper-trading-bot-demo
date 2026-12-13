@@ -165,6 +165,30 @@ def test_t07_other_unexpected_answers_are_errors_not_retries() -> None:
         failing(400).book("HYPE")
 
 
+@pytest.mark.parametrize(
+    ("request_type", "answer"),
+    [
+        ("l2Book", {"levels": 5}),
+        ("l2Book", {"time": 1, "levels": [[{"px": "1"}], []]}),
+        ("candleSnapshot", [{"t": "soon"}]),
+        ("fundingHistory", [{}]),
+        ("metaAndAssetCtxs", [{"universe": None}, []]),
+        ("metaAndAssetCtxs", "maintenance"),
+    ],
+)
+def test_t07_an_answer_in_an_unexpected_shape_is_an_exchange_error_not_a_crash(request_type: str, answer: Any) -> None:
+    exchange = client({request_type: answer})
+    with pytest.raises(ExchangeError, match="unexpected answer"):
+        if request_type == "l2Book":
+            exchange.book("HYPE")
+        elif request_type == "candleSnapshot":
+            exchange.candles("HYPE", "1m", NOW - timedelta(minutes=5), NOW)
+        elif request_type == "fundingHistory":
+            exchange.funding_history("HYPE", NOW - timedelta(hours=1), NOW)
+        else:
+            exchange.asset_info("HYPE")
+
+
 def test_t07_after_each_exchange_failure_the_bot_waits_longer_up_to_a_cap() -> None:
     health = ExchangeHealth()
     pauses = []

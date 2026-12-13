@@ -36,6 +36,8 @@ FUNDING_PAGE_SIZE = 500
 PRICE_SIGNIFICANT_FIGURES = 5
 PERP_MAX_DECIMALS = 6
 MIN_ORDER_VALUE = Decimal("10")
+# An answer of another shape than documented: a failure like no answer, never a crash (T07).
+UNEXPECTED_ANSWER = (KeyError, IndexError, TypeError, ValueError, ArithmeticError)
 
 
 class HyperliquidInfo:
@@ -45,60 +47,73 @@ class HyperliquidInfo:
         self._http = httpx.Client(transport=transport, timeout=TIMEOUT_SECONDS)
 
     def asset_info(self, coin: str) -> AssetInfo | None:
-        meta, contexts = self._info({"type": "metaAndAssetCtxs"})
-        for asset, context in zip(meta["universe"], contexts, strict=True):
-            if asset["name"] == coin:
-                return AssetInfo(
-                    coin=coin,
-                    listed=not asset.get("isDelisted", False),
-                    size_decimals=int(asset["szDecimals"]),
-                    max_leverage=int(asset["maxLeverage"]),
-                    oracle_price=_optional_dec(context.get("oraclePx")),
-                    funding_rate=_optional_dec(context.get("funding")),
-                )
-        return None
+        try:
+            meta, contexts = self._info({"type": "metaAndAssetCtxs"})
+            for asset, context in zip(meta["universe"], contexts, strict=True):
+                if asset["name"] == coin:
+                    return AssetInfo(
+                        coin=coin,
+                        listed=not asset.get("isDelisted", False),
+                        size_decimals=int(asset["szDecimals"]),
+                        max_leverage=int(asset["maxLeverage"]),
+                        oracle_price=_optional_dec(context.get("oraclePx")),
+                        funding_rate=_optional_dec(context.get("funding")),
+                    )
+            return None
+        except UNEXPECTED_ANSWER as error:
+            raise ExchangeError(f"unexpected answer: {type(error).__name__} {error}") from error
 
     def trading_rules(self, asset: AssetInfo) -> TradingRules:
         return rules_for(asset)
 
     def book(self, coin: str) -> Book:
-        data = self._info({"type": "l2Book", "coin": coin})
-        bids, asks = data["levels"]
-        return Book(
-            time=from_ms(int(data["time"])),
-            bids=tuple(BookLevel(dec(level["px"]), dec(level["sz"])) for level in bids),
-            asks=tuple(BookLevel(dec(level["px"]), dec(level["sz"])) for level in asks),
-        )
+        try:
+            data = self._info({"type": "l2Book", "coin": coin})
+            bids, asks = data["levels"]
+            return Book(
+                time=from_ms(int(data["time"])),
+                bids=tuple(BookLevel(dec(level["px"]), dec(level["sz"])) for level in bids),
+                asks=tuple(BookLevel(dec(level["px"]), dec(level["sz"])) for level in asks),
+            )
+        except UNEXPECTED_ANSWER as error:
+            raise ExchangeError(f"unexpected answer: {type(error).__name__} {error}") from error
 
     def candles(self, coin: str, interval: str, start: datetime, end: datetime) -> list[Candle]:
-        request = {"coin": coin, "interval": interval, "startTime": to_ms(start), "endTime": to_ms(end)}
-        rows = self._info({"type": "candleSnapshot", "req": request})
-        return [
-            Candle(
-                open_time=from_ms(int(row["t"])),
-                close_time=from_ms(int(row["T"])),
-                open=dec(row["o"]),
-                high=dec(row["h"]),
-                low=dec(row["l"]),
-                close=dec(row["c"]),
-                volume=dec(row["v"]),
-            )
-            for row in rows
-        ]
+        try:
+            request = {"coin": coin, "interval": interval, "startTime": to_ms(start), "endTime": to_ms(end)}
+            rows = self._info({"type": "candleSnapshot", "req": request})
+            return [
+                Candle(
+                    open_time=from_ms(int(row["t"])),
+                    close_time=from_ms(int(row["T"])),
+                    open=dec(row["o"]),
+                    high=dec(row["h"]),
+                    low=dec(row["l"]),
+                    close=dec(row["c"]),
+                    volume=dec(row["v"]),
+                )
+                for row in rows
+            ]
+        except UNEXPECTED_ANSWER as error:
+            raise ExchangeError(f"unexpected answer: {type(error).__name__} {error}") from error
 
     def funding_history(self, coin: str, start: datetime, end: datetime) -> list[FundingRate]:
         """All hourly rates from start to end, reading page after page."""
-        rates: list[FundingRate] = []
-        page_start = to_ms(start)
-        while True:
-            body = {"type": "fundingHistory", "coin": coin, "startTime": page_start, "endTime": to_ms(end)}
-            rows = self._info(body)
-            rates += [FundingRate(from_ms(int(row["time"])), dec(row["fundingRate"])) for row in rows]
-            if len(rows) < FUNDING_PAGE_SIZE:
-                return rates
-            page_start = int(rows[-1]["time"]) + 1
+        try:
+            rates: list[FundingRate] = []
+            page_start = to_ms(start)
+            while True:
+                body = {"type": "fundingHistory", "coin": coin, "startTime": page_start, "endTime": to_ms(end)}
+                rows = self._info(body)
+                rates += [FundingRate(from_ms(int(row["time"])), dec(row["fundingRate"])) for row in rows]
+                if len(rows) < FUNDING_PAGE_SIZE:
+                    return rates
+                page_start = int(rows[-1]["time"]) + 1
+        except UNEXPECTED_ANSWER as error:
+            raise ExchangeError(f"unexpected answer: {type(error).__name__} {error}") from error
 
     def _info(self, body: dict[str, Any]) -> Any:
+        """The answer to one request. Anything but a readable answer is an exchange failure."""
         try:
             response = self._http.post(INFO_URL, json=body)
         except httpx.TransportError as error:
