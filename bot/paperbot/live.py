@@ -1,0 +1,246 @@
+"""Live mode, one price update at a time: real order book and 1-minute candles, paper fills.
+
+`LiveSession.step` is called with every new order book. The long-running loop around it, commands,
+restarts and catching up after downtime are separate (docs/contract.md).
+"""
+
+from collections.abc import Callable
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from paperbot.clock import from_ms, to_ms
+from paperbot.exchange import Book, BookLevel, Candle
+from paperbot.grid import target_usdc
+from paperbot.journal import Decision
+from paperbot.paper import (
+    MarketFill,
+    Refused,
+    book_went_through,
+    buy_with_budget,
+    candle_counts_for,
+    candle_went_through,
+    sell_size,
+)
+from paperbot.params import StrategyParams
+from paperbot.strategy import NOT_STARTED, STARTED, Market, check_new_cycle
+from paperbot.trader import Fill, GridOrder, Trader
+
+
+class LiveSession:
+    def __init__(self, trader: Trader) -> None:
+        self.trader = trader
+        # A stop-loss or liquidation that was reached but not sold yet: (purpose, trigger price).
+        # The bot keeps selling even if the price comes back above the trigger.
+        self.closing: tuple[str, Decimal] | None = None
+
+    def step(
+        self,
+        now: datetime,
+        params: StrategyParams,
+        market: Market,
+        book: Book,
+        candles: list[Candle],
+        fresh_candles: Callable[[], list[Candle]],
+    ) -> None:
+        """One order book: start a cycle, fill passed grid orders, close by stop, liquidation or take-profit."""
+        now = from_ms(to_ms(now))
+        trader = self.trader
+        if not market.freshness.ok:
+            # T08: on stale data nothing is filled or closed, and no cycle starts.
+            trader.refuse_once(
+                now,
+                Decision(
+                    "nothing_done",
+                    f"nothing done: market data is stale: {'; '.join(market.freshness.problems)}",
+                    {"problem": "stale_data"},
+                ),
+            )
+            return
+        if trader.cycle is None:
+            self._start(now, params, market, book)
+            return
+        self._fill_passed(now, book, candles)
+        if not self._forced_close(now, book, candles):
+            self._take_profit(now, book, fresh_candles)
+
+    def _start(self, now: datetime, params: StrategyParams, market: Market, book: Book) -> None:
+        trader = self.trader
+        if trader.hold is not None:
+            trader.refuse_once(
+                now,
+                Decision(
+                    NOT_STARTED,
+                    f"cycle not started: waiting for a person to allow a new cycle ({trader.hold[1]})",
+                    {"problem": "waiting_for_person"},
+                ),
+            )
+            return
+        decision = check_new_cycle(market, params, trader.cash)
+        if decision.action != STARTED:
+            trader.refuse_once(now, decision)
+            return
+        budget = target_usdc(params.grid_size(trader.cash), params)[0]
+        bought = buy_with_budget(book, budget, trader.rules.size_decimals)
+        if isinstance(bought, Refused):
+            trader.refuse_once(now, Decision(NOT_STARTED, f"cycle not started: {bought.reason}", {"problem": "book"}))
+            return
+        if bought.notional < trader.rules.min_order_value:
+            trader.refuse_once(
+                now,
+                Decision(
+                    NOT_STARTED,
+                    f"cycle not started: first order below minimum: the order book gives {bought.notional} USDC",
+                    {"problem": "first_order_below_minimum"},
+                ),
+            )
+            return
+        source = _book_source(book, "asks", "order 0 bought from the best ask up within its share of the grid")
+        trader.start_cycle(now, params, Fill(bought.price, bought.size, bought.notional, "book", source), decision)
+
+    def _fill_passed(self, now: datetime, book: Book, candles: list[Candle]) -> bool:
+        """Every grid order the market went through: by the order book or by a 1-minute low."""
+        cycle = self.trader.cycle
+        assert cycle is not None
+        filled = False
+        for order in cycle.open_orders:
+            if book_went_through(order.price, book):
+                ask = book.asks[0]
+                source = {
+                    "type": "book",
+                    "time": book.time.isoformat(),
+                    "best_ask": {"price": str(ask.price), "size": str(ask.size)},
+                }
+                self._fill(now, order, "book", source, f"the best ask {ask.price} is below the order price")
+                filled = True
+                continue
+            for candle in candles:
+                if candle_counts_for(cycle.started_at, candle) and candle_went_through(order.price, candle):
+                    source = {
+                        "type": "candle_1m",
+                        "order_placed_at": cycle.started_at.isoformat(),
+                        "candle": _candle_json(candle),
+                    }
+                    reason = (
+                        f"the low {candle.low} of the {candle.open_time:%H:%M} UTC candle went below the order price"
+                    )
+                    self._fill(now, order, "candle_1m", source, reason)
+                    filled = True
+                    break
+        return filled
+
+    def _fill(self, now: datetime, order: GridOrder, trigger: str, source: dict[str, Any], reason: str) -> None:
+        fill = Fill(order.price, order.size, order.price * order.size, trigger, source)
+        self.trader.fill_grid_order(now, order, fill, reason)
+
+    def _forced_close(self, now: datetime, book: Book, candles: list[Candle]) -> bool:
+        """Stop-loss or liquidation. True when the position must close, even if the book could not take it."""
+        trader = self.trader
+        cycle = trader.cycle
+        assert cycle is not None
+        if self.closing is None:
+            reached = [
+                (trigger, purpose)
+                for trigger, purpose in ((cycle.stop_price, "stop_loss"), (trader.liquidation_price(), "liquidation"))
+                if trigger is not None and self._reached(trigger, book, candles)
+            ]
+            if reached:
+                # Both reached: the higher price came first on the way down, as in Replay.
+                trigger, purpose = max(reached)
+                self.closing = (purpose, trigger)
+        if self.closing is not None:
+            purpose, trigger = self.closing
+            words = "stop-loss" if purpose == "stop_loss" else "liquidation"
+            sold = sell_size(book, cycle.position.size)
+            if isinstance(sold, Refused):
+                self._close_refused(now, words, sold)
+                return True
+            reason = (
+                f"{words}: the price reached {trigger}; {sold.size} HYPE sold through the order book at {sold.price}"
+            )
+            trader.close(now, purpose, self._sale(book, sold, f"{words} reached: sold through the bids"), reason)
+            self.closing = None
+            return True
+        return False
+
+    def _reached(self, trigger: Decimal, book: Book, candles: list[Candle]) -> bool:
+        cycle = self.trader.cycle
+        assert cycle is not None
+        if book.bids and book.bids[0].price <= trigger:
+            return True
+        return any(candle_counts_for(cycle.started_at, c) and c.low <= trigger for c in candles)
+
+    def _take_profit(self, now: datetime, book: Book, fresh_candles: Callable[[], list[Candle]]) -> None:
+        trader = self.trader
+        cycle = trader.cycle
+        assert cycle is not None
+        sold = sell_size(book, cycle.position.size)
+        if isinstance(sold, Refused):
+            if book.bids and book.bids[0].price >= cycle.take_profit_price:
+                self._close_refused(now, "take-profit", sold)
+            return
+        if sold.notional < cycle.take_profit_price * sold.size:
+            return
+        # The price may have touched a grid order and come back between reads: fill those first.
+        if self._fill_passed(now, book, fresh_candles()):
+            sold_again = sell_size(book, cycle.position.size)
+            if isinstance(sold_again, Refused):
+                self._close_refused(now, "take-profit", sold_again)
+                return
+            sold = sold_again
+            if sold.notional < cycle.take_profit_price * sold.size:
+                trader.decide(
+                    now,
+                    Decision(
+                        "take_profit_not_reached",
+                        f"take-profit not reached after filling the passed grid orders: the book gives "
+                        f"{sold.price}, take-profit is now {cycle.take_profit_price}",
+                    ),
+                    cycle.id,
+                )
+                return
+        reason = (
+            f"take-profit: selling {sold.size} HYPE in the order book gives {sold.price}, "
+            f"at or above take-profit {cycle.take_profit_price}"
+        )
+        trader.close(now, "take_profit", self._sale(book, sold, "take-profit reached in the bids"), reason)
+
+    def _close_refused(self, now: datetime, words: str, refused: Refused) -> None:
+        trader = self.trader
+        cycle = trader.cycle
+        assert cycle is not None
+        trader.refuse_once(
+            now,
+            Decision(
+                "close_refused",
+                f"{words} not done yet: {refused.reason}. The position stays open; "
+                "the bot tries again with the next order book",
+                {"problem": "book"},
+            ),
+        )
+
+    @staticmethod
+    def _sale(book: Book, sold: MarketFill, rule: str) -> Fill:
+        return Fill(sold.price, sold.size, sold.notional, "book", _book_source(book, "bids", rule))
+
+
+def _book_source(book: Book, side: str, rule: str) -> dict[str, Any]:
+    """The whole side the order walked, so the fill can be calculated again from it."""
+    levels: tuple[BookLevel, ...] = book.asks if side == "asks" else book.bids
+    return {
+        "type": "book",
+        "rule": rule,
+        "time": book.time.isoformat(),
+        "side": side,
+        "levels": [{"price": str(level.price), "size": str(level.size)} for level in levels],
+    }
+
+
+def _candle_json(candle: Candle) -> dict[str, str]:
+    return {
+        "open_time": candle.open_time.isoformat(),
+        "open": str(candle.open),
+        "high": str(candle.high),
+        "low": str(candle.low),
+        "close": str(candle.close),
+    }

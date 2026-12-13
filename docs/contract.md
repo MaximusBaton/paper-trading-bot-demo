@@ -85,7 +85,7 @@ Every row the engine writes belongs to an account, and the account is part of ev
 
 - **Formula.** Order `i` from 0 to `n − 1`, entry price `P`:
   price `P × (1 − overlap × (i / (n − 1))^density)`, USDC `grid size × m^i / (m^0 + … + m^(n−1))`, `m = 1 + martingale`.
-  Grid size = capital at the start of the cycle × `deposit_fraction` × `leverage`.
+  Grid size = capital at the start of the cycle × `deposit_fraction` × `leverage`, rounded down to 8 decimals.
 - **Order 0 is the market order that opened the cycle.** It is a fill, not a plan: its size and cost are those
   of the fill and are never recalculated. Its cost, slippage included, is at most its share of the grid
   (see "Market orders" below).
@@ -141,6 +141,9 @@ Live mode only; Replay has no order book (see "Replay").
   When the price reaches it, the position is closed like a stop (through the order book live, by the Replay rule
   in Replay), the loss is recorded, and no new cycle starts until a person allows it. This is simpler than the
   exchange's real liquidation, which can end worse.
+- **A stop or liquidation that was reached stays reached.** Live, if the order book cannot take the position, the
+  bot sells again with every next order book until the position is closed, even if the price comes back above
+  the trigger meanwhile. If both prices were reached, the higher one counts: on the way down it came first.
 - **Smallest order:** 10 USDC (Hyperliquid docs, error `MinTradeNtl`).
 
 ## Funding
@@ -164,6 +167,7 @@ Live mode only; Replay has no order book (see "Replay").
   a fall without bounces through 65 and 50 to 40 over 7 days, then a slow, steady return to 100 over 30 days,
   with the base funding rate of 0.00125% every hour.
 - **No order book**, so market orders pay a fixed slippage (`replay_slippage`, 0.05%) instead.
+  Prices with slippage are rounded to 8 decimals against the bot: up when buying, down when selling.
 - **Inside a candle** the order of prices is unknown, so Replay assumes the worse order: open, then low, then high.
   1. **Open.** A new cycle starts at the open: order 0 at open × (1 + slippage), size = its share ÷ that price,
      rounded down to the size step.
@@ -223,10 +227,10 @@ the reason (`bot/paperbot/params.py`); the admin panel refuses them too. Percent
 | `density` | 1.6 | 0.5 … 3, at most 2 decimals | Above 1: orders closer together near the entry. |
 | `take_profit` | 0.006 | 0.1% … 10% | Above the average entry price, before fees. |
 | `stop_loss` | empty | empty, or above `grid_overlap` up to 95% | Share below the **first order** price. |
-| `taker_fee`, `maker_fee` | 0.00045, 0.00015 | 0% … 1% | Hyperliquid base tier, checked Dec 13, 2026. |
+| `taker_fee`, `maker_fee` | 0.00045, 0.00015 | 0% … 1%, at most 6 decimals | Hyperliquid base tier, checked Dec 13, 2026. |
 | `drawdown_alert_1`, `drawdown_alert_2` | 0.1, 0.2 | 1% … 99%, growing | Drawdown alerts (T19). |
 | `drawdown_block` | 0.3 | 1% … 99%, above both alerts | From this drawdown no new cycle until a person allows it (T19). |
-| `replay_slippage` | 0.0005 | 0% … 1% | Replay only: market orders pay this much worse than the candle price. |
+| `replay_slippage` | 0.0005 | 0% … 1%, at most 6 decimals | Replay only: market orders pay this much worse than the candle price. |
 
 ## Tables
 
