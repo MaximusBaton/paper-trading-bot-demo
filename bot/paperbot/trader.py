@@ -24,6 +24,10 @@ from paperbot.store import Store
 LEVEL_DECIMALS = 8
 # From this grid order on (counting from 1), every fill is a notification.
 NOTIFY_FROM_ORDER = 6
+# Funding hours already paid are remembered this long; older ones cannot come again.
+FUNDING_MEMORY = timedelta(hours=72)
+# Closed cycles kept for funding booked after their close.
+RECENT_CYCLES = 2
 
 
 @dataclass
@@ -33,6 +37,8 @@ class GridOrder:
     size: Decimal
     order_id: int
     filled: bool = False
+    # Cancelled by an emergency stop: it will not fill.
+    cancelled: bool = False
 
 
 @dataclass
@@ -52,6 +58,8 @@ class Cycle:
     funding: Decimal = Decimal(0)
     max_drawdown: Decimal = Decimal(0)
     exhausted_at: datetime | None = None
+    ended_at: datetime | None = None
+    result: Decimal | None = None
 
     @property
     def filled_levels(self) -> int:
@@ -59,7 +67,7 @@ class Cycle:
 
     @property
     def open_orders(self) -> list[GridOrder]:
-        return [order for order in self.orders if not order.filled]
+        return [order for order in self.orders if not order.filled and not order.cancelled]
 
     @property
     def take_profit_price(self) -> Decimal:
@@ -103,11 +111,21 @@ class Trader:
         self.paid_funding: set[datetime] = set()
         # For the summary: (cycle number, result, duration) of every closed cycle, and totals.
         self.closed: list[tuple[int, Decimal, timedelta]] = []
+        # The live engine runs for months and needs no summary: it switches the list off.
+        self.keeps_summary = True
         self.total_fees = Decimal(0)
         self.total_funding = Decimal(0)
         self.worst_drawdown = Fraction(0)
         # The settings of the last cycle, for drawdown alerts while no cycle is open.
         self.last_params: StrategyParams | None = None
+        # Drawdown alerts count from here: the highest equity, or equity when a person lifted the 30% block.
+        self.alert_peak = start_capital
+        # A person paused the bot: the current cycle runs to its end, no new one starts.
+        self.paused = False
+        # A sale that must happen but has not yet: (stop_loss | liquidation | emergency_stop, trigger price).
+        self.closing: tuple[str, Decimal | None] | None = None
+        # Cycles closed lately, newest first: funding of an hour they were open in may be booked after the close.
+        self.recent_closed: list[Cycle] = []
 
     # Journal
 
@@ -287,14 +305,16 @@ class Trader:
                 cycle.id,
             )
 
-    def pay_funding(self, time: datetime, rate: Decimal, price: Decimal, price_source: str) -> bool:
-        """Once per hour, on the position held at that moment. False when nothing is due."""
-        cycle = self.cycle
-        if cycle is None or time in self.paid_funding:
+    def pay_funding(
+        self, time: datetime, rate: Decimal, price: Decimal, price_source: str, booked_at: datetime | None = None
+    ) -> bool:
+        """Once per hour, on the position held at that moment, by the cycle that held it, even if it has closed
+        since (live: the rate is known only after the hour). False when nothing is due."""
+        hour = time.replace(minute=0, second=0, microsecond=0)
+        cycle = self.cycle_held_at(time)
+        if cycle is None or hour in self.paid_funding:
             return False
         size = cycle.size_at(time)
-        if size == 0:
-            return False
         amount = -floor_to_zero(size * price * rate)
         payment_id = self.store.insert(
             "funding_payments",
@@ -309,12 +329,26 @@ class Trader:
                 "amount": amount,
             },
         )
-        self.paid_funding.add(time)
+        self.paid_funding = {paid for paid in self.paid_funding if paid > hour - FUNDING_MEMORY} | {hour}
         cycle.funding += amount
         self.total_funding += amount
-        self._ledger(time, cycle.id, "funding", f"funding:{payment_id}", amount)
-        self._save_cycle()
+        self._ledger(booked_at or time, cycle.id, "funding", f"funding:{payment_id}", amount)
+        if cycle is self.cycle:
+            self._save_cycle()
+        else:
+            # Closed already: its result changes by this payment.
+            assert cycle.result is not None
+            cycle.result += amount
+            self.store.update("cycles", cycle.id, {"funding": cycle.funding, "result": cycle.result})
         return True
+
+    def cycle_held_at(self, moment: datetime) -> Cycle | None:
+        for cycle in (self.cycle, *self.recent_closed):
+            if cycle is None or cycle.started_at > moment:
+                continue
+            if (cycle.ended_at is None or moment < cycle.ended_at) and cycle.size_at(moment) > 0:
+                return cycle
+        return None
 
     def close(self, at: datetime, purpose: str, fill: Fill, reason: str) -> None:
         """Sell the whole position: take-profit, stop-loss, liquidation or emergency stop."""
@@ -339,7 +373,11 @@ class Trader:
             },
         )
         self.decide(at, Decision(purpose, reason, {"fee": str(fee), "result": str(result)}), cycle.id)
-        self.closed.append((cycle.number, result, at - cycle.started_at))
+        if self.keeps_summary:
+            self.closed.append((cycle.number, result, at - cycle.started_at))
+        cycle.ended_at, cycle.result = at, result
+        self.recent_closed = [cycle, *self.recent_closed][:RECENT_CYCLES]
+        self.closing = None
         self.cycle = None
         sign = "+" if result >= 0 else "−"
         words = {"take_profit": "take-profit", "stop_loss": "stop-loss", "liquidation": "liquidation"}
@@ -355,6 +393,59 @@ class Trader:
         )
         if purpose in ("stop_loss", "liquidation"):
             self.hold = (purpose, f"cycle {cycle.number} was closed by {words[purpose]}")
+
+    # A person's commands (live)
+
+    def pause(self, at: datetime) -> str:
+        if self.paused:
+            return "already paused: nothing changed"
+        self.paused = True
+        text = "paused: no new cycle starts until Resume"
+        if self.cycle is not None:
+            text += f"; cycle {self.cycle.number} runs on to its take-profit"
+        self.decide(at, Decision("paused", text))
+        return text
+
+    def emergency_stop(self, at: datetime, who: str) -> str:
+        """Cancel the grid at once, forbid new cycles, sell the position at market (T14)."""
+        if self.hold is not None and self.hold[0] == "emergency_stop":
+            return "already stopped: nothing changed"
+        self.hold = ("emergency_stop", f"emergency stop by {who}")
+        cycle = self.cycle
+        if cycle is None:
+            text = "emergency stop: no position was open; no new cycle starts until Resume"
+        else:
+            orders = cycle.open_orders
+            for order in orders:
+                order.cancelled = True
+                self.store.update(
+                    "orders",
+                    order.order_id,
+                    {"status": "cancelled", "status_reason": "emergency stop", "closed_at": at},
+                )
+            self.closing = ("emergency_stop", None)
+            text = (
+                f"emergency stop: {len(orders)} grid orders cancelled; {cycle.position.size} HYPE are being sold "
+                "at market; no new cycle starts until Resume"
+            )
+        self.decide(at, Decision("emergency_stop", text, {"by": who}), cycle.id if cycle else None)
+        self.notify(at, Event("emergency_stop", text[0].upper() + text[1:] + "."), cycle.id if cycle else None)
+        return text
+
+    def resume(self, at: datetime, price: Decimal | None) -> tuple[bool, str]:
+        """A person allows new cycles again. Refused while an emergency stop is still selling."""
+        if self.closing is not None and self.closing[0] == "emergency_stop":
+            return False, "refused: the emergency stop is still selling the position; Resume after it is sold"
+        if not self.paused and self.hold is None:
+            return True, "nothing to resume: the bot was running"
+        text = f"resumed after: {self.hold[1]}" if self.hold else "resumed after a pause"
+        if self.hold is not None and self.hold[0] == "drawdown":
+            self.alert_peak = self.equity(price) if price is not None else self.cash
+            self.alerted = Decimal(0)
+            text += f"; drawdown alerts now count from equity {usd(self.alert_peak)} USDC"
+        self.hold, self.paused, self.last_refusal = None, False, None
+        self.decide(at, Decision("resumed", text))
+        return True, text
 
     # Equity and drawdown
 
@@ -377,7 +468,8 @@ class Trader:
         equity = self.equity(close)
         self._drawdown(at, equity)
         self.peak = max(self.peak, equity)
-        if equity == self.peak:
+        self.alert_peak = max(self.alert_peak, equity)
+        if equity == self.alert_peak:
             self.alerted = Decimal(0)
         self.store.insert(
             "equity_points",
@@ -396,8 +488,9 @@ class Trader:
         return floor_to(self.worst_drawdown, 18)
 
     def _drawdown(self, at: datetime, equity: Decimal) -> None:
-        worst = Fraction(self.peak - equity) / Fraction(self.peak)
-        self.worst_drawdown = max(self.worst_drawdown, worst)
+        self.worst_drawdown = max(self.worst_drawdown, Fraction(self.peak - equity) / Fraction(self.peak))
+        # Alerts: from the highest equity, or from equity when a person lifted the 30% block (then higher since).
+        worst = Fraction(self.alert_peak - equity) / Fraction(self.alert_peak)
         params = self.cycle.params if self.cycle else self.last_params
         if params is None:
             return
@@ -406,7 +499,7 @@ class Trader:
                 self.alerted = limit
                 message = (
                     f"Drawdown reached {rounded(limit * 100, 0)}%: equity {usd(equity)} USDC, "
-                    f"highest {usd(self.peak)} USDC."
+                    f"highest {usd(self.alert_peak)} USDC."
                 )
                 if limit == params.drawdown_block:
                     message += " No new cycle starts until a person allows it."
@@ -415,6 +508,94 @@ class Trader:
                     self.hold = ("drawdown", f"drawdown reached {rounded(limit * 100, 0)}%")
                 cycle_id = self.cycle.id if self.cycle else None
                 self.notify(at, Event("drawdown", message, {"drawdown": str(rounded(worst, 6))}), cycle_id)
+
+    # After a restart
+
+    @classmethod
+    def restore(cls, account: str, store: Store, start_capital: Decimal, rules: TradingRules) -> Trader:
+        """The account as the database has it: cash, the open cycle with its orders, the state (T02)."""
+        trader = cls(account, store, start_capital, rules)
+        last = store.rows("ledger_entries", account=account, descending=True, limit=1)
+        if last:
+            trader.cash = last[0]["balance_after"]
+        cycles = store.rows("cycles", account=account, order="number", descending=True, limit=1 + RECENT_CYCLES)
+        if cycles:
+            trader.cycles_started = int(cycles[0]["number"])
+            trader.last_params = StrategyParams.from_row(cycles[0]["params"])
+        for row in cycles:
+            cycle = trader._load_cycle(row)
+            if row["status"] == "open":
+                trader.cycle = cycle
+            else:
+                trader.recent_closed.append(cycle)
+        trader.recent_closed = trader.recent_closed[:RECENT_CYCLES]
+        for payment in store.rows("funding_payments", account=account, descending=True, limit=72):
+            trader.paid_funding.add(payment["funding_time"].replace(minute=0, second=0, microsecond=0))
+        states = store.rows("engine_state", account=account, order="account")
+        if states:
+            state = states[0]
+            trader.peak = state["equity_peak"] or start_capital
+            trader.alert_peak = state["drawdown_base"] or trader.peak
+            trader.alerted = state["drawdown_alerted"] or Decimal(0)
+            trader.worst_drawdown = Fraction(state["max_drawdown"] or 0)
+            if state["hold_reason"]:
+                trader.hold = (state["hold_reason"], state["hold_message"] or state["hold_reason"])
+            trader.paused = state["status"] == "paused"
+            if state["closing_reason"]:
+                trader.closing = (state["closing_reason"], state["closing_price"])
+        return trader
+
+    def _load_cycle(self, row: dict[str, Any]) -> Cycle:
+        orders = self.store.rows("orders", cycle_id=row["id"])
+        fills = self.store.rows("fills", cycle_id=row["id"])
+        buys = [fill for fill in fills if fill["side"] == "buy"]
+        return Cycle(
+            id=row["id"],
+            number=row["number"],
+            params=StrategyParams.from_row(row["params"]),
+            capital_at_start=row["capital_at_start"],
+            grid_size=row["grid_size"],
+            started_at=row["started_at"],
+            entry_price=row["entry_price"],
+            orders=[
+                GridOrder(
+                    order["level"],
+                    order["price"],
+                    order["size"],
+                    order["id"],
+                    filled=order["status"] == "filled",
+                    cancelled=order["status"] == "cancelled",
+                )
+                for order in orders
+                if order["type"] == "limit"
+            ],
+            position=Position(
+                sum((fill["size"] for fill in buys), Decimal(0)), sum((fill["notional"] for fill in buys), Decimal(0))
+            ),
+            buys=[(fill["filled_at"], fill["size"]) for fill in buys],
+            fees=sum((fill["fee"] for fill in fills), Decimal(0)),
+            funding=row["funding"],
+            max_drawdown=row["max_drawdown"],
+            exhausted_at=row["grid_exhausted_at"],
+            ended_at=row.get("ended_at"),
+            result=row.get("result"),
+        )
+
+    def state(self) -> dict[str, Any]:
+        """This account's part of the engine_state row."""
+        return {
+            "account": self.account,
+            "status": "paused" if self.paused else "running",
+            "hold_reason": self.hold[0] if self.hold else None,
+            "hold_message": self.hold[1] if self.hold else None,
+            "equity_peak": self.peak,
+            "drawdown_base": self.alert_peak,
+            "drawdown_alerted": self.alerted or None,
+            "max_drawdown": self.max_drawdown,
+            "close_pending": self.closing is not None,
+            "closing_reason": self.closing[0] if self.closing else None,
+            "closing_price": self.closing[1] if self.closing else None,
+        }
 
     # Rows
 

@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from paperbot.clock import from_ms, to_ms
-from paperbot.exchange import Book, BookLevel, Candle
+from paperbot.exchange import Book, BookLevel, Candle, FundingRate
 from paperbot.grid import target_usdc
 from paperbot.journal import Decision
 from paperbot.paper import (
@@ -26,13 +26,12 @@ from paperbot.params import StrategyParams
 from paperbot.strategy import NOT_STARTED, STARTED, Market, check_new_cycle
 from paperbot.trader import Fill, GridOrder, Trader
 
+WORDS = {"stop_loss": "stop-loss", "liquidation": "liquidation", "emergency_stop": "emergency stop"}
+
 
 class LiveSession:
     def __init__(self, trader: Trader) -> None:
         self.trader = trader
-        # A stop-loss or liquidation that was reached but not sold yet: (purpose, trigger price).
-        # The bot keeps selling even if the price comes back above the trigger.
-        self.closing: tuple[str, Decimal] | None = None
 
     def step(
         self,
@@ -57,6 +56,15 @@ class LiveSession:
                 ),
             )
             return
+        if trader.hold is not None and trader.hold[0] == "downtime":
+            # T06: the data gap is longer than the exchange keeps 1-minute candles. A person decides first.
+            trader.refuse_once(
+                now,
+                Decision(
+                    "nothing_done", f"nothing done: waiting for a person: {trader.hold[1]}", {"problem": "downtime"}
+                ),
+            )
+            return
         if trader.cycle is None:
             self._start(now, params, market, book)
             return
@@ -65,8 +73,58 @@ class LiveSession:
         if not self._forced_close(now, book, candles):
             self._take_profit(now, book, fresh_candles)
 
+    def catch_up(
+        self,
+        candles: list[Candle],
+        rates: list[FundingRate],
+        price_before: Callable[[datetime], Decimal | None],
+    ) -> tuple[int, int, str | None]:
+        """After time without market data (T05), in time order: grid orders the 1-minute lows went through fill at
+        their own prices, at the candle's close; funding for every hour with a position (price: the close of the
+        candle before it). No take-profit after the fact. A stop-loss or liquidation price reached meanwhile is
+        remembered and sold at the current price by the next step (d). Returns (fills, payments, what was reached)."""
+        trader = self.trader
+        filled = paid = 0
+        reached = None
+        timeline: list[tuple[datetime, Candle | FundingRate]] = [(c.close_time, c) for c in candles]
+        timeline += [(rate.time, rate) for rate in rates]
+        for _, item in sorted(timeline, key=lambda pair: pair[0]):
+            if isinstance(item, FundingRate):
+                price = price_before(item.time)
+                if price is not None and trader.pay_funding(item.time, item.rate, price, "candle_close"):
+                    paid += 1
+                continue
+            cycle = trader.cycle
+            if cycle is None or trader.closing is not None or not candle_counts_for(cycle.started_at, item):
+                continue
+            for order in cycle.open_orders:
+                if candle_went_through(order.price, item):
+                    source = {
+                        "type": "candle_1m",
+                        "order_placed_at": cycle.started_at.isoformat(),
+                        "candle": _candle_json(item),
+                    }
+                    reason = (
+                        f"while no market data was handled, the low {item.low} of the {item.open_time:%H:%M} UTC "
+                        "candle went below the order price"
+                    )
+                    fill = Fill(order.price, order.size, order.price * order.size, "candle_1m", source)
+                    trader.fill_grid_order(item.close_time, order, fill, reason)
+                    filled += 1
+            trader.observe(item.close_time, item.low)
+            for trigger, purpose in ((cycle.stop_price, "stop_loss"), (trader.liquidation_price(), "liquidation")):
+                if trigger is not None and item.low <= trigger and trader.closing is None:
+                    trader.closing = (purpose, trigger)
+                    reached = f"{WORDS[purpose]} {trigger} was reached at {item.open_time:%H:%M} UTC"
+        return filled, paid, reached
+
     def _start(self, now: datetime, params: StrategyParams, market: Market, book: Book) -> None:
         trader = self.trader
+        if trader.paused:
+            trader.refuse_once(
+                now, Decision(NOT_STARTED, "cycle not started: paused by a person", {"problem": "paused"})
+            )
+            return
         if trader.hold is not None:
             trader.refuse_once(
                 now,
@@ -148,7 +206,7 @@ class LiveSession:
         trader = self.trader
         cycle = trader.cycle
         assert cycle is not None
-        if self.closing is None:
+        if trader.closing is None:
             reached = [
                 (trigger, purpose)
                 for trigger, purpose in ((cycle.stop_price, "stop_loss"), (trader.liquidation_price(), "liquidation"))
@@ -157,20 +215,18 @@ class LiveSession:
             if reached:
                 # Both reached: the higher price came first on the way down, as in Replay.
                 trigger, purpose = max(reached)
-                self.closing = (purpose, trigger)
-        if self.closing is not None:
-            purpose, trigger = self.closing
-            words = "stop-loss" if purpose == "stop_loss" else "liquidation"
+                trader.closing = (purpose, trigger)
+        if trader.closing is not None:
+            purpose, at_price = trader.closing
+            words = WORDS[purpose]
             sold = sell_size(book, cycle.position.size)
             if isinstance(sold, Refused):
                 self._close_refused(now, words, sold)
                 return True
-            reason = (
-                f"{words}: the price reached {trigger}; {sold.size} HYPE sold through the order book at {sold.price}"
-            )
+            cause = f"the price reached {at_price}" if at_price is not None else "a person asked for it"
+            reason = f"{words}: {cause}; {sold.size} HYPE sold through the order book at {sold.price}"
             trader.observe(now, sold.price)
-            trader.close(now, purpose, self._sale(book, sold, f"{words} reached: sold through the bids"), reason)
-            self.closing = None
+            trader.close(now, purpose, self._sale(book, sold, f"{words}: sold through the bids"), reason)
             return True
         return False
 
