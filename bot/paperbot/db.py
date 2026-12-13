@@ -20,3 +20,14 @@ def connect(database: str | None = None, user: str | None = None, password: str 
         autocommit=False,
         init_command="SET time_zone = '+00:00'",
     )
+
+
+# MySQL client errors that mean the connection is gone: cannot connect, server gone away, lost during a query.
+CONNECTION_LOST = {2003, 2006, 2013, 2055}
+
+
+def connection_lost(error: BaseException) -> bool:
+    """True when the error means MySQL went away (restart, network), not that a statement was wrong."""
+    if isinstance(error, pymysql.err.InterfaceError):
+        return True
+    return isinstance(error, pymysql.err.OperationalError) and bool(error.args) and error.args[0] in CONNECTION_LOST

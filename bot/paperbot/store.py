@@ -3,7 +3,10 @@
 Rows are plain dicts with column names from docs/contract.md. Callers decide when to commit.
 """
 
+import contextlib
+import copy
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -38,9 +41,27 @@ class Store(Protocol):
         """Insert or overwrite the row with the same primary key (engine_state: the account)."""
         ...
 
+    def insert_new(self, table: str, rows: list[dict[str, Any]], key: tuple[str, ...]) -> None:
+        """Insert the rows whose unique key is not stored yet (candles read twice)."""
+        ...
+
+    def rows(
+        self, table: str, *, order: str = "id", descending: bool = False, limit: int | None = None, **match: Any
+    ) -> list[dict[str, Any]]:
+        """Rows where every column in `match` equals its value (None: is empty), in `order`."""
+        ...
+
     def delete_account(self, account: str) -> None: ...
 
     def commit(self) -> None: ...
+
+    def rollback(self) -> None:
+        """Forget everything written since the last commit."""
+        ...
+
+    def lock(self, name: str) -> bool:
+        """Take a lock that only one process can hold; False when another one holds it (T04)."""
+        ...
 
 
 def checked(value: Any) -> Any:
@@ -73,6 +94,9 @@ class MemoryStore:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {}
         self.commits = 0
+        # What the last commit saw: a rollback returns to it.
+        self.committed: dict[str, list[dict[str, Any]]] = {}
+        self.locks: set[str] = set()
 
     def insert(self, table: str, row: dict[str, Any]) -> int:
         rows = self.tables.setdefault(table, [])
@@ -98,11 +122,33 @@ class MemoryStore:
         for table in ACCOUNT_TABLES:
             self.tables[table] = [row for row in self.tables.get(table, []) if row.get("account") != account]
 
+    def insert_new(self, table: str, rows: list[dict[str, Any]], key: tuple[str, ...]) -> None:
+        stored = {tuple(row.get(column) for column in key) for row in self.tables.get(table, [])}
+        for row in rows:
+            if tuple(row.get(column) for column in key) not in stored:
+                self.insert(table, row)
+                stored.add(tuple(row.get(column) for column in key))
+
     def commit(self) -> None:
         self.commits += 1
+        self.committed = copy.deepcopy(self.tables)
 
-    def rows(self, table: str, **match: Any) -> list[dict[str, Any]]:
-        return [row for row in self.tables.get(table, []) if all(row.get(k) == v for k, v in match.items())]
+    def rollback(self) -> None:
+        self.tables = copy.deepcopy(self.committed)
+
+    def lock(self, name: str) -> bool:
+        if name in self.locks:
+            return False
+        self.locks.add(name)
+        return True
+
+    def rows(
+        self, table: str, *, order: str = "id", descending: bool = False, limit: int | None = None, **match: Any
+    ) -> list[dict[str, Any]]:
+        found = [dict(row) for row in self.tables.get(table, []) if all(row.get(k) == v for k, v in match.items())]
+        if found and order in found[0]:
+            found.sort(key=lambda row: row[order], reverse=descending)
+        return found if limit is None else found[:limit]
 
     @staticmethod
     def _value(column: str, value: Any) -> Any:
@@ -116,8 +162,18 @@ class MemoryStore:
 class DbStore:
     """MySQL, as the engine's own user. Column names come from this code only, never from data."""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(self, connection: Connection, connect: Callable[[], Connection] | None = None) -> None:
         self.connection = connection
+        self._connect = connect
+
+    def reconnect(self) -> None:
+        """After MySQL went away: a new connection. Whatever was not committed is gone."""
+        if self._connect is None:
+            raise RuntimeError("this store cannot reconnect")
+        # The old connection is broken anyway.
+        with contextlib.suppress(Exception):
+            self.connection.close()
+        self.connection = self._connect()
 
     def insert(self, table: str, row: dict[str, Any]) -> int:
         columns = list(row)
@@ -152,8 +208,45 @@ class DbStore:
             for table in ACCOUNT_TABLES:
                 cursor.execute(f"DELETE FROM {table} WHERE account = %s", [account])
 
+    def insert_new(self, table: str, rows: list[dict[str, Any]], key: tuple[str, ...]) -> None:
+        """INSERT … ON DUPLICATE KEY: a row whose unique key is stored already stays as it is."""
+        if not rows:
+            return
+        columns = list(rows[0])
+        sql = (
+            f"INSERT INTO {table} ({_names(columns)}) VALUES ({', '.join(['%s'] * len(columns))}) "
+            "ON DUPLICATE KEY UPDATE id = id"
+        )
+        with self.connection.cursor() as cursor:
+            cursor.executemany(sql, [[self._value(column, row[column]) for column in columns] for row in rows])
+
+    def rows(
+        self, table: str, *, order: str = "id", descending: bool = False, limit: int | None = None, **match: Any
+    ) -> list[dict[str, Any]]:
+        where = " AND ".join(
+            f"`{column}` IS NULL" if value is None else f"`{column}` = %s" for column, value in match.items()
+        )
+        sql = f"SELECT * FROM {table}" + (f" WHERE {where}" if where else "") + f" ORDER BY `{order}`"
+        sql += " DESC" if descending else ""
+        sql += f" LIMIT {int(limit)}" if limit is not None else ""
+        values = [self._value(column, value) for column, value in match.items() if value is not None]
+        with self.connection.cursor() as cursor:
+            cursor.execute(sql, values)
+            return [{column: self._read(column, value) for column, value in row.items()} for row in cursor.fetchall()]
+
     def commit(self) -> None:
         self.connection.commit()
+
+    def rollback(self) -> None:
+        self.connection.rollback()
+
+    def lock(self, name: str) -> bool:
+        """MySQL GET_LOCK: held by this connection; MySQL releases it when the process or connection dies.
+        Lock names are server-wide: the database name is part of it, so the test database has its own."""
+        with self.connection.cursor() as cursor:
+            cursor.execute("SELECT GET_LOCK(CONCAT(DATABASE(), ':', %s), 0) AS taken", [name])
+            row = cursor.fetchone()
+        return row is not None and row["taken"] == 1
 
     @staticmethod
     def _value(column: str, value: Any) -> Any:
@@ -162,4 +255,13 @@ class DbStore:
             return json.dumps(value)
         if isinstance(value, datetime):
             return value.replace(tzinfo=None)
+        return value
+
+    @staticmethod
+    def _read(column: str, value: Any) -> Any:
+        """As the engine wrote it: times in UTC, JSON as dicts."""
+        if isinstance(value, datetime):
+            return value.replace(tzinfo=UTC)
+        if column in JSON_COLUMNS and isinstance(value, str):
+            return json.loads(value)
         return value

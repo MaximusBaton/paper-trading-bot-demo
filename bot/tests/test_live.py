@@ -73,7 +73,7 @@ class Live:
         self.step(at_price(at(0), price))
         assert self.trader.cycle is not None
 
-    def rows(self, table: str, **match: object) -> list[dict[str, Any]]:
+    def rows(self, table: str, **match: Any) -> list[dict[str, Any]]:
         return self.store.rows(table, **match)
 
     def buys(self) -> list[tuple[object, object]]:
