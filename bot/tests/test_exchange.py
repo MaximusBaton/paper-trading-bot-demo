@@ -127,7 +127,8 @@ def test_loader_saves_last_5000_closed_15_minute_candles_and_funding_for_same_pe
     tmp_path: Path,
 ) -> None:
     now = recorded.recorded_at(DOWNLOAD)
-    data = dataset.download(HyperliquidInfo(transport=recorded.transport(DOWNLOAD)), "HYPE", now)
+    data = dataset.download(HyperliquidInfo(transport=recorded.transport(DOWNLOAD, also=MARKET)), "HYPE", now)
+    assert (data.size_decimals, data.max_leverage) == (2, 10)
     assert len(data.candles) == 5000
     assert all(candle.close_time < now for candle in data.candles)
     steps = {b.open_time - a.open_time for a, b in zip(data.candles, data.candles[1:], strict=False)}

@@ -25,8 +25,12 @@ class Dataset:
     coin: str
     interval: str
     downloaded_at: datetime
+    # The instrument's rules on the day of download: Replay has no other source for them.
+    size_decimals: int
+    max_leverage: int
     candles: list[Candle]
     funding: list[FundingRate]
+    source: str = "Hyperliquid public API: candleSnapshot, fundingHistory and metaAndAssetCtxs"
 
 
 def closed_candles(candles: list[Candle], now: datetime) -> list[Candle]:
@@ -34,6 +38,9 @@ def closed_candles(candles: list[Candle], now: datetime) -> list[Candle]:
 
 
 def download(market: MarketData, coin: str, now: datetime, count: int = CANDLE_COUNT) -> Dataset:
+    asset = market.asset_info(coin)
+    if asset is None:
+        raise ValueError(f"the exchange does not list {coin}")
     # End just before the candle that is still open, so the answer holds `count` closed candles.
     interval_ms = INTERVAL_LENGTH // timedelta(milliseconds=1)
     current_open = from_ms(to_ms(now) // interval_ms * interval_ms)
@@ -41,15 +48,17 @@ def download(market: MarketData, coin: str, now: datetime, count: int = CANDLE_C
     start = current_open - INTERVAL_LENGTH * count
     candles = closed_candles(market.candles(coin, INTERVAL, start, end), now)[-count:]
     funding = market.funding_history(coin, candles[0].open_time, candles[-1].close_time) if candles else []
-    return Dataset(coin, INTERVAL, now, candles, funding)
+    return Dataset(coin, INTERVAL, now, asset.size_decimals, asset.max_leverage, candles, funding)
 
 
 def save(dataset: Dataset, path: Path) -> None:
     data = {
         "coin": dataset.coin,
         "interval": dataset.interval,
-        "source": "Hyperliquid public API: candleSnapshot and fundingHistory",
+        "source": dataset.source,
         "downloaded_at": dataset.downloaded_at.isoformat(),
+        "size_decimals": dataset.size_decimals,
+        "max_leverage": dataset.max_leverage,
         "candles": [
             {
                 "t": to_ms(c.open_time),
@@ -73,9 +82,12 @@ def load(path: Path) -> Dataset:
         coin=data["coin"],
         interval=data["interval"],
         downloaded_at=datetime.fromisoformat(data["downloaded_at"]),
+        size_decimals=int(data["size_decimals"]),
+        max_leverage=int(data["max_leverage"]),
         candles=[
             Candle(from_ms(c["t"]), from_ms(c["T"]), dec(c["o"]), dec(c["h"]), dec(c["l"]), dec(c["c"]), dec(c["v"]))
             for c in data["candles"]
         ],
         funding=[FundingRate(from_ms(f["time"]), dec(f["rate"])) for f in data["funding"]],
+        source=data["source"],
     )

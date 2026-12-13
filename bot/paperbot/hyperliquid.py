@@ -59,13 +59,7 @@ class HyperliquidInfo:
         return None
 
     def trading_rules(self, asset: AssetInfo) -> TradingRules:
-        return TradingRules(
-            size_decimals=asset.size_decimals,
-            price_significant_figures=PRICE_SIGNIFICANT_FIGURES,
-            price_max_decimals=PERP_MAX_DECIMALS - asset.size_decimals,
-            min_order_value=MIN_ORDER_VALUE,
-            maintenance_margin_rate=Decimal(1) / (2 * asset.max_leverage),
-        )
+        return rules_for(asset)
 
     def book(self, coin: str) -> Book:
         data = self._info({"type": "l2Book", "coin": coin})
@@ -120,6 +114,17 @@ class HyperliquidInfo:
             return json.loads(response.content, parse_float=Decimal)
         except ValueError as error:
             raise ExchangeError(f"unreadable answer to {body['type']}") from error
+
+
+def rules_for(asset: AssetInfo) -> TradingRules:
+    """Hyperliquid's order rules for one perpetual (see the top of this file)."""
+    return TradingRules(
+        size_decimals=asset.size_decimals,
+        price_significant_figures=PRICE_SIGNIFICANT_FIGURES,
+        price_max_decimals=PERP_MAX_DECIMALS - asset.size_decimals,
+        min_order_value=MIN_ORDER_VALUE,
+        maintenance_margin_rate=Decimal(1) / (2 * asset.max_leverage),
+    )
 
 
 def _optional_dec(value: object) -> Decimal | None:

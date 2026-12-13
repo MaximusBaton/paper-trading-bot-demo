@@ -19,13 +19,14 @@ def recorded_at(name: str) -> datetime:
     return datetime.fromisoformat(load(name)["recorded_at"])
 
 
-def transport(name: str, changes: dict[str, Any] | None = None) -> httpx.MockTransport:
+def transport(name: str, changes: dict[str, Any] | None = None, also: str | None = None) -> httpx.MockTransport:
     """Answers each request with the saved answer to the same request.
 
     `changes` replaces an answer by request type, for situations the real exchange did not show
-    on the day of recording (an instrument removed, a lower leverage limit).
+    on the day of recording (an instrument removed, a lower leverage limit). `also` adds the answers
+    of a second recording made at the same time.
     """
-    exchanges = load(name)["exchanges"]
+    exchanges = load(name)["exchanges"] + (load(also)["exchanges"] if also else [])
 
     def answer(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
