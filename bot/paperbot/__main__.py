@@ -111,7 +111,7 @@ def print_summary(trader: Trader, data: dataset.Dataset, which: str, seconds: fl
         )
     print(
         f"Equity at the end: {usd(trader.equity(last_close))} USDC (start {usd(trader.start_capital)}), "
-        f"open result included. Largest drawdown: {pct(trader.worst_drawdown)}."
+        f"open result included. Largest drawdown: {pct(trader.max_drawdown)} (at candle lows)."
     )
     if trader.hold is not None:
         print(f"Waiting for a person: {trader.hold[1]}. Replay takes no commands, so no new cycle started after that.")

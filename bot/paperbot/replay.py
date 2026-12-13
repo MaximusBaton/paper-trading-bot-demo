@@ -53,10 +53,14 @@ def run(data: Dataset, account: str, params: StrategyParams, start_capital: Deci
                 trader.pay_funding(rate.time, rate.rate, previous_close, "candle_close")
         if trader.cycle is not None:
             filled = _fill_grid(trader, candle)
-            closed = _forced_close(trader, candle)
-            if not closed and not started and not filled:
+            forced = _forced_sale(trader, candle)
+            # The lowest price the position was held at: the low, or the price a stop or liquidation sold at.
+            trader.observe(candle.close_time, forced[2] if forced else candle.low)
+            if forced:
+                _forced_close(trader, candle, *forced)
+            elif not started and not filled:
                 _take_profit(trader, candle)
-        trader.mark(candle.close_time, candle.low, candle.close)
+        trader.mark(candle.close_time, candle.close)
         previous_close = candle.close
     _save_state(trader, data.candles[-1].close_time if data.candles else None)
     store.commit()
@@ -104,20 +108,26 @@ def _fill_grid(trader: Trader, candle: Candle) -> bool:
     return filled
 
 
-def _forced_close(trader: Trader, candle: Candle) -> bool:
-    """Stop-loss or liquidation, whichever price the fall reached first. Grid orders above have filled."""
+def _forced_sale(trader: Trader, candle: Candle) -> tuple[Decimal, str, Decimal] | None:
+    """Stop-loss or liquidation, whichever price the fall reached first: (trigger, purpose, sale price)."""
     cycle = trader.cycle
     assert cycle is not None
-    slippage = cycle.params.replay_slippage
     triggers = [
         (price, purpose)
         for price, purpose in ((cycle.stop_price, "stop_loss"), (trader.liquidation_price(), "liquidation"))
         if price is not None and candle.low <= price
     ]
     if not triggers:
-        return False
+        return None
     trigger, purpose = max(triggers)
-    price = replay_forced_sell_price(trigger, candle.open, slippage)
+    return trigger, purpose, replay_forced_sell_price(trigger, candle.open, cycle.params.replay_slippage)
+
+
+def _forced_close(trader: Trader, candle: Candle, trigger: Decimal, purpose: str, price: Decimal) -> None:
+    """Grid orders above have filled; sell the whole position."""
+    cycle = trader.cycle
+    assert cycle is not None
+    slippage = cycle.params.replay_slippage
     size = cycle.position.size
     words = "the stop-loss" if purpose == "stop_loss" else "the liquidation price"
     rule = "the open" if candle.open < trigger else words
@@ -130,7 +140,6 @@ def _forced_close(trader: Trader, candle: Candle) -> bool:
         f"{purpose.replace('_', '-')}: the candle low {candle.low} reached {words} {trigger}; "
         f"{size} HYPE sold at {price} ({rule} minus {_percent(slippage)} slippage)",
     )
-    return True
 
 
 def _take_profit(trader: Trader, candle: Candle) -> None:
@@ -197,6 +206,7 @@ def _save_state(trader: Trader, at: datetime | None) -> None:
             "hold_reason": trader.hold[0] if trader.hold else None,
             "hold_message": trader.hold[1] if trader.hold else None,
             "equity_peak": trader.peak,
+            "max_drawdown": trader.max_drawdown,
             "drawdown_alerted": trader.alerted or None,
             "updated_at": at,
         },

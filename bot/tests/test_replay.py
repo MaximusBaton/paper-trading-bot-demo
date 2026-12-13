@@ -333,3 +333,39 @@ def test_59_stress_entry_at_100_05_full_grid_at_65_losses_at_65_50_40_match_the_
     (cycle,) = store.rows("cycles")
     assert cycle["close_reason"] == "take_profit"
     assert len(store.rows("cycles")) == 1
+
+
+def test_the_low_of_the_candle_that_closes_a_cycle_counts_for_its_largest_open_loss() -> None:
+    # Take-profit closes in the second candle; its low 99.3 came first, with 1.84 HYPE bought at 100.05.
+    store, trader = run([FLAT, ("100", "101", "99.3", "100.5")])
+    (cycle,) = store.rows("cycles")
+    assert cycle["close_reason"] == "take_profit"
+    assert cycle["max_drawdown"] == d("184.092") - d("1.84") * d("99.3") == d("1.38")
+
+
+def test_a_stop_counts_its_sale_price_not_the_lower_low_after_the_sale() -> None:
+    store, _ = run([FLAT, ("100", "100", "70", "70"), ("55", "56", "54", "55")], params=STOP)
+    (cycle,) = store.rows("cycles")
+    sale = store.rows("fills", side="sell")[0]
+    assert sale["price"] == d("54.9725")
+    assert cycle["max_drawdown"] == cycle["position_cost"] - cycle["position_size"] * d("54.9725")
+
+
+def test_a_drawdown_alert_fires_on_the_candle_in_which_the_cycle_closes() -> None:
+    params = replace(PARAMS, drawdown_alert_1=d("0.01"), drawdown_alert_2=d("0.02"))
+    store, trader = run([FLAT, ("100", "100", "90.1", "92"), ("92", "101", "86.8", "100")], params=params)
+    (alert,) = store.rows("events", type="drawdown")
+    (cycle,) = store.rows("cycles")
+    assert alert["occurred_at"] == cycle["ended_at"] == closed(2)
+    assert alert["message"].startswith("Drawdown reached 1%")
+    assert d("0.01") <= trader.max_drawdown < d("0.02")
+
+
+def test_the_low_is_compared_with_the_highest_equity_before_the_candle() -> None:
+    # The second candle closes at a new high (10,000.7452…) but its low came first, against the start capital.
+    store, trader = run([FLAT, ("100", "100.6", "99.3", "100.5")])
+    # Equity at the low: 10,000 − fee 0.0828414 + 1.84 × 99.3 − 184.092 = 9,998.5371586.
+    assert trader.max_drawdown == d("0.00014628414")
+    (state,) = store.rows("engine_state")
+    assert state["max_drawdown"] == d("0.00014628414")
+    assert store.rows("equity_points")[-1]["equity"] > d("10000")

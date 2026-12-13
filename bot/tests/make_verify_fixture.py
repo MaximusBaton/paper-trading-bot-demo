@@ -94,12 +94,12 @@ def live_account(store: MemoryStore) -> None:
     step(0, [("100", "1"), ("100.1", "50")], [("99.9", "50")], [])
     step(70, [("99.4", "50")], [("99.3", "50")], [])  # grid order 2 by the book
     step(130, [("99", "50")], [("98.9", "50")], [minute(start + timedelta(seconds=120), "97.5")])  # order 3 by candle
-    trader.mark(start + timedelta(seconds=140), D("98.9"), D("98.9"))
+    trader.mark(start + timedelta(seconds=140), D("98.9"))
     trader.pay_funding(T0 + timedelta(hours=1), D("0.00002"), D("98.95"), "oracle")
     step(3600, [("99.7", "50")], [("99.6", "3"), ("99.5", "50")], [])  # take-profit through two bid levels
     step(3602, [("99.6", "50")], [("99.5", "50")], [])  # cycle 2
     step(3700, [("98.8", "50")], [("98.7", "50")], [])  # its grid order 2
-    trader.mark(start + timedelta(seconds=3710), D("98.7"), D("98.7"))
+    trader.mark(start + timedelta(seconds=3710), D("98.7"))
 
 
 def plain(value: Any) -> Any:

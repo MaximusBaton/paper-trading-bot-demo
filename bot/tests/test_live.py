@@ -455,3 +455,22 @@ def test_a_liquidation_closes_the_position_records_the_loss_and_waits_for_a_pers
     assert [r["reason"] for r in waiting] == [
         "cycle not started: waiting for a person to allow a new cycle (cycle 1 was closed by liquidation)"
     ]
+
+
+def test_the_1_minute_low_before_a_take_profit_counts_for_the_largest_open_loss() -> None:
+    live = Live()
+    live.start()
+    dip = minute(at(60), low="99.3")
+    live.step(at_price(at(62), "100.7"), candles=[dip], fresh=[dip])
+    assert live.trader.cycle is None
+    (cycle,) = live.rows("cycles")
+    assert cycle["max_drawdown"] == d("184") - d("1.84") * d("99.3")
+    assert live.trader.max_drawdown == (d("0.0828") + d("184") - d("1.84") * d("99.3")) / d("10000")
+
+
+def test_a_fresh_candle_read_before_take_profit_counts_too() -> None:
+    live = Live()
+    live.start()
+    live.step(at_price(at(62), "100.7"), fresh=[minute(at(60), low="99.25")])
+    (cycle,) = live.rows("cycles")
+    assert cycle["max_drawdown"] == d("184") - d("1.84") * d("99.25")

@@ -61,6 +61,7 @@ class LiveSession:
             self._start(now, params, market, book)
             return
         self._fill_passed(now, book, candles)
+        self._observe(now, book, candles)
         if not self._forced_close(now, book, candles):
             self._take_profit(now, book, fresh_candles)
 
@@ -129,6 +130,15 @@ class LiveSession:
                     break
         return filled
 
+    def _observe(self, now: datetime, book: Book, candles: list[Candle]) -> None:
+        """The lowest price the position was held at since the last step: the best bid, or a 1-minute low."""
+        cycle = self.trader.cycle
+        assert cycle is not None
+        prices = [book.bids[0].price] if book.bids else []
+        prices += [candle.low for candle in candles if candle_counts_for(cycle.started_at, candle)]
+        if prices:
+            self.trader.observe(now, min(prices))
+
     def _fill(self, now: datetime, order: GridOrder, trigger: str, source: dict[str, Any], reason: str) -> None:
         fill = Fill(order.price, order.size, order.price * order.size, trigger, source)
         self.trader.fill_grid_order(now, order, fill, reason)
@@ -158,6 +168,7 @@ class LiveSession:
             reason = (
                 f"{words}: the price reached {trigger}; {sold.size} HYPE sold through the order book at {sold.price}"
             )
+            trader.observe(now, sold.price)
             trader.close(now, purpose, self._sale(book, sold, f"{words} reached: sold through the bids"), reason)
             self.closing = None
             return True
@@ -182,7 +193,10 @@ class LiveSession:
         if sold.notional < cycle.take_profit_price * sold.size:
             return
         # The price may have touched a grid order and come back between reads: fill those first.
-        if self._fill_passed(now, book, fresh_candles()):
+        fresh = fresh_candles()
+        filled = self._fill_passed(now, book, fresh)
+        self._observe(now, book, fresh)
+        if filled:
             sold_again = sell_size(book, cycle.position.size)
             if isinstance(sold_again, Refused):
                 self._close_refused(now, "take-profit", sold_again)

@@ -106,6 +106,8 @@ class Trader:
         self.total_fees = Decimal(0)
         self.total_funding = Decimal(0)
         self.worst_drawdown = Fraction(0)
+        # The settings of the last cycle, for drawdown alerts while no cycle is open.
+        self.last_params: StrategyParams | None = None
 
     # Journal
 
@@ -192,6 +194,7 @@ class Trader:
         )
         self.cycles_started = number
         self.last_refusal = None
+        self.last_params = params
         self.decide(at, decision, cycle_id)
         order_id = self._order(cycle_id, 0, "buy", "market", "entry", None, entry.size, "filled", at, at)
         grid = build_grid(entry.price, grid_size, params, self.rules)[1:]
@@ -355,44 +358,60 @@ class Trader:
 
     # Equity and drawdown
 
-    def mark(self, at: datetime, low: Decimal, close: Decimal) -> None:
-        """After each candle (Replay) or price update (live): equity, drawdown alerts and the 30% block."""
-        if self.cycle is not None:
-            open_loss = self.cycle.position.cost - self.cycle.position.size * low
-            if open_loss > self.cycle.max_drawdown:
-                self.cycle.max_drawdown = open_loss
-                self._save_cycle()
-        equity_close = self.equity(close)
-        self.peak = max(self.peak, equity_close)
-        if equity_close == self.peak:
+    def observe(self, at: datetime, price: Decimal) -> None:
+        """The open position was held while the price was at `price`: a candle low, a best bid, or the price a stop
+        or liquidation sold at. Counts for the cycle's largest open loss, the account's largest drawdown and the
+        drawdown alerts, against the highest equity before this moment. Call it before a close in the same candle."""
+        cycle = self.cycle
+        if cycle is None:
+            return
+        open_loss = cycle.position.cost - cycle.position.size * price
+        if open_loss > cycle.max_drawdown:
+            cycle.max_drawdown = open_loss
+            self._save_cycle()
+        self._drawdown(at, self.equity(price))
+
+    def mark(self, at: datetime, close: Decimal) -> None:
+        """An equity point at the close price (Replay: every candle; live: once a minute). Only after it may the
+        highest equity rise."""
+        equity = self.equity(close)
+        self._drawdown(at, equity)
+        self.peak = max(self.peak, equity)
+        if equity == self.peak:
             self.alerted = Decimal(0)
-        worst = Fraction(self.peak - self.equity(low)) / Fraction(self.peak)
-        self.worst_drawdown = max(self.worst_drawdown, worst)
         self.store.insert(
             "equity_points",
             {
                 "account": self.account,
                 "at": at,
                 "price": close,
-                "equity": equity_close,
-                "drawdown": floor_to((Fraction(self.peak) - Fraction(equity_close)) / Fraction(self.peak), 18),
+                "equity": equity,
+                "drawdown": floor_to((Fraction(self.peak) - Fraction(equity)) / Fraction(self.peak), 18),
             },
         )
-        params = self.cycle.params if self.cycle else None
+
+    @property
+    def max_drawdown(self) -> Decimal:
+        """The account's largest drawdown so far, as stored: truncated to 18 decimals."""
+        return floor_to(self.worst_drawdown, 18)
+
+    def _drawdown(self, at: datetime, equity: Decimal) -> None:
+        worst = Fraction(self.peak - equity) / Fraction(self.peak)
+        self.worst_drawdown = max(self.worst_drawdown, worst)
+        params = self.cycle.params if self.cycle else self.last_params
         if params is None:
             return
         for limit in (params.drawdown_alert_1, params.drawdown_alert_2, params.drawdown_block):
             if worst >= Fraction(limit) and limit > self.alerted:
                 self.alerted = limit
-                blocked = limit == params.drawdown_block
                 message = (
-                    f"Drawdown reached {rounded(limit * 100, 0)}%: equity {usd(self.equity(low))} USDC, "
+                    f"Drawdown reached {rounded(limit * 100, 0)}%: equity {usd(equity)} USDC, "
                     f"highest {usd(self.peak)} USDC."
                 )
-                if blocked:
-                    message += (
-                        " No new cycle starts until a person allows it. The open position stays: there is no stop."
-                    )
+                if limit == params.drawdown_block:
+                    message += " No new cycle starts until a person allows it."
+                    if self.cycle is not None:
+                        message += " The open position stays: there is no stop."
                     self.hold = ("drawdown", f"drawdown reached {rounded(limit * 100, 0)}%")
                 cycle_id = self.cycle.id if self.cycle else None
                 self.notify(at, Event("drawdown", message, {"drawdown": str(rounded(worst, 6))}), cycle_id)

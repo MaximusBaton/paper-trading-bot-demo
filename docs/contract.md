@@ -184,6 +184,20 @@ Live mode only; Replay has no order book (see "Replay").
 - From 30% drawdown no new cycle starts until a person allows it (T19). Replay takes no commands, so after that
   it only holds the open position until the data ends; the journal says so.
 
+## Drawdown
+
+- **Lowest price held.** The open position counts at the lowest price it was held at, before any close in the same
+  moment: in Replay the candle low (also in the candle where the cycle closes), or, in a candle where a stop or
+  liquidation sold the position, the sale price; live, the best bid and the lows of the 1-minute candles that count
+  for the cycle, and the sale price of a stop or liquidation.
+- **Largest open loss of a cycle** (`cycles.max_drawdown`, USDC) = position cost − position size × that price.
+- **Drawdown of the account** = (highest equity before this moment − equity at that price) ÷ that highest equity.
+  The highest equity starts at the start capital and rises only with equity at a candle close (Replay) or at the
+  once-a-minute equity point (live). The largest one so far is `engine_state.max_drawdown`, truncated to
+  18 decimals: the admin panel and the Replay summary show this number. It is larger than the largest
+  `equity_points.drawdown`, which is measured at closes.
+- **Alerts** (T19) use the same drawdown, also on the candle where a cycle closes.
+
 ## Market data
 
 Public `POST https://api.hyperliquid.xyz/info`, no keys. Only this address; there is no code to send orders.
@@ -297,6 +311,7 @@ Until then the admin panel shows the command as requested, not as done (T18).
 | `equity_peak` | Highest equity so far: drawdown is measured from it. |
 | `drawdown_base` | After a person lifts the 30% block, drawdown alerts count from equity at that moment. |
 | `drawdown_alerted` | The highest drawdown alert already sent. |
+| `max_drawdown` | The account's largest drawdown so far (see "Drawdown"). |
 | `close_pending` | 1 when an emergency stop could not close the position yet and keeps trying. |
 
 ### `candles` — written by the engine
@@ -323,7 +338,7 @@ A cycle starts with a market buy and ends when the whole position is closed.
 | `take_profit_price`, `liquidation_price`, `stop_price` | Current levels, rounded as above; liquidation empty when there is none. |
 | `fees`, `funding` | Paid in this cycle (funding: + received, − paid). |
 | `result` | When closed: sale − cost − fees + funding. |
-| `max_drawdown` | The largest open loss during the cycle, USDC, measured at candle lows. |
+| `max_drawdown` | The largest open loss during the cycle, USDC (see "Drawdown"). |
 | `grid_exhausted_at` | When the last grid order filled (T12). |
 
 ### `orders` — written by the engine
