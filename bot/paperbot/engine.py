@@ -47,6 +47,8 @@ ORACLE_WAIT = timedelta(minutes=5)
 # Metadata is read every 60 s: a later read is not "the first read after the hour".
 ORACLE_LATEST = timedelta(minutes=2)
 TICK_SECONDS = 1.0
+MINUTE = timedelta(minutes=1)
+HOUR = timedelta(hours=1)
 # Holds under which the bot goes on after a gap with the data the exchange still has (T06): a person's Resume,
 # or an emergency stop (the position is sold anyway).
 GAP_ACCEPTED = ("gap_accepted", "emergency_stop")
@@ -356,12 +358,18 @@ class Engine:
         """Funding without an oracle price: the close of the candle that ended just before the funding time.
         A 1-minute candle where the exchange still has them, otherwise the 1-hour candle (stored for paper:verify;
         both end at the same moment, so at the same price)."""
-        for candles, interval, length in ((minute, "1m", timedelta(minutes=1)), (hourly, "1h", timedelta(hours=1))):
-            before = [c for c in candles if c.close_time < moment]
-            if before and moment - before[-1].close_time < length:
-                self._store_candles([before[-1]], interval)
-                return before[-1].close
-        return None
+        found = _last_before(moment, minute, MINUTE)
+        if found is None:
+            # Not among the candles read (the hour just before a gap): read the minutes before it.
+            nearby = self.market.candles(self.coin, "1m", moment - 3 * MINUTE, moment)
+            found = _last_before(moment, nearby, MINUTE)
+        interval = "1m"
+        if found is None:
+            found, interval = _last_before(moment, hourly, HOUR), "1h"
+        if found is None:
+            return None
+        self._store_candles([found], interval)
+        return found.close
 
     def _funding(self, now: datetime, trader: Trader) -> None:
         """The rate of each full hour with a position, once the exchange has it (owner's rule 5: also when the
@@ -381,9 +389,7 @@ class Engine:
                 if hour in self.oracle:
                     price, source = self.oracle[hour], "oracle"
                 else:
-                    minute = self._read_candles(hour - timedelta(minutes=3), now)
-                    hourly = [] if minute else self.market.candles(self.coin, "1h", hour - timedelta(hours=1), now)
-                    found = self._price_before(rate.time, minute, hourly)
+                    found = self._price_before(rate.time, self.candles, [])
                     if found is None:
                         continue
                     price, source = found, "candle_close"
@@ -443,6 +449,14 @@ class Engine:
             min_order_value=Decimal(rules["min_order_value"]),
             maintenance_margin_rate=Decimal(rules["maintenance_margin_rate"]),
         )
+
+
+def _last_before(moment: datetime, candles: list[Candle], length: timedelta) -> Candle | None:
+    """The candle that ended just before the moment, if it is among these."""
+    before = [c for c in candles if c.close_time < moment]
+    if before and moment - before[-1].close_time < length:
+        return before[-1]
+    return None
 
 
 def _hour(moment: datetime) -> datetime:

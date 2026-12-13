@@ -356,6 +356,19 @@ def test_b_funding_is_paid_once_for_every_hour_of_the_downtime_with_a_position()
     assert len({row["cycle_id"] for row in payments}) == 1
 
 
+def test_b_the_hour_just_before_a_long_downtime_is_paid_too() -> None:
+    bot = Bot().started()
+    hour = T0.replace(minute=0, second=0) + HOUR
+    # Down 10 seconds after the hour: its rate was not read yet.
+    until(bot, hour + 10 * SECOND)
+    assert bot.rows("funding_payments") == []
+    downtime(bot, 3 * HOUR, [])
+    bot.tick(3)
+    payments = bot.rows("funding_payments")
+    assert [row["funding_time"].hour for row in payments] == [21, 22, 23, 0]
+    assert {row["price_source"] for row in payments} == {"candle_close"}
+
+
 def test_d_a_stop_reached_while_down_is_not_executed_at_that_price_but_at_the_current_one() -> None:
     params = StrategyParams(stop_loss=d("0.4"))
     bot = Bot(params=params).started()
