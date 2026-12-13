@@ -265,6 +265,15 @@ class DbStore:
         """As the engine wrote it: times in UTC, JSON as dicts."""
         if isinstance(value, datetime):
             return value.replace(tzinfo=UTC)
+        if isinstance(value, Decimal):
+            return _trimmed(value)
         if column in JSON_COLUMNS.get(table, ()) and isinstance(value, str):
             return json.loads(value)
         return value
+
+
+def _trimmed(value: Decimal) -> Decimal:
+    """DECIMAL(36,18) without its trailing zeros, the same number: texts say 2.99 HYPE, not 2.990000000000000000."""
+    if value == value.to_integral_value():
+        return value.quantize(Decimal(1))
+    return value.normalize()

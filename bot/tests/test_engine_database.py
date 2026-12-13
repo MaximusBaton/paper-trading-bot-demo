@@ -163,3 +163,9 @@ def test_g_mysql_going_away_mid_pass_reconnects_and_writes_nothing_twice(
         assert one(cursor)["status"] == "stopped"
     admin_db.commit()
     store.connection.close()
+
+
+def test_numbers_read_back_from_mysql_are_the_same_without_trailing_zeros() -> None:
+    assert str(DbStore._read("fills", "size", Decimal("2.990000000000000000"))) == "2.99"
+    assert str(DbStore._read("fills", "price", Decimal("100.000000000000000000"))) == "100"
+    assert DbStore._read("fills", "price", Decimal("0E-18")) == 0
