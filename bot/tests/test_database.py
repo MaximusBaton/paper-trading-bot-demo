@@ -30,8 +30,8 @@ def test_engine_database_user_cannot_change_settings_or_create_tables(engine_db:
     assert denied(engine_db, "CREATE TABLE engine_made (id INT)")
     assert denied(engine_db, "ALTER TABLE cycles ADD COLUMN extra INT")
     assert denied(engine_db, "DROP TABLE decisions")
-    assert denied(engine_db, "INSERT INTO bot_commands (command, source, requested_by, requested_at) "
-                             "VALUES ('resume', 'admin', 'engine', NOW())")  # fmt: skip
+    assert denied(engine_db, "INSERT INTO bot_commands (command, requested_by, requested_at) "
+                             "VALUES ('resume', 'engine', NOW())")  # fmt: skip
     assert denied(engine_db, "UPDATE bot_commands SET command = 'resume'")
     assert denied(engine_db, "UPDATE events SET notified_at = NOW()")
     assert denied(engine_db, "SELECT * FROM users")

@@ -6,6 +6,7 @@ use App\Support\Num;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Str;
 
 /**
  * Results. The closed result never stands alone: a martingale closes almost every cycle in profit, so the largest
@@ -44,7 +45,7 @@ class ResultStats extends StatsOverviewWidget
 
         return [
             Stat::make('Closed result, USDC', Num::signedUsd($view->closedResult))
-                ->description($view->closedCycles.' closed cycles'.($average === null ? '' : ', average '.Num::signedUsd($average)).'. After fees and funding')
+                ->description($view->closedCycles.' closed '.Str::plural('cycle', $view->closedCycles).($average === null ? '' : ', average '.Num::signedUsd($average)).'. After fees and funding')
                 ->color($view->closedResult < 0 ? 'danger' : 'gray'),
             Stat::make('Largest drawdown', Num::percent($view->largestDrawdown()))
                 ->description('From the highest equity, at the lowest prices the position was held at')
