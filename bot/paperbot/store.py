@@ -26,7 +26,8 @@ ACCOUNT_TABLES = (
     "candles",
     "engine_state",
 )
-JSON_COLUMNS = {"params", "rules", "source", "details", "data"}
+# JSON columns by table: the same name may be plain text elsewhere (bot_commands.source is "admin" or "telegram").
+JSON_COLUMNS = {"cycles": {"params", "rules"}, "fills": {"source"}, "decisions": {"details"}, "events": {"data"}}
 MAX_DECIMALS = 18
 
 
@@ -100,7 +101,7 @@ class MemoryStore:
 
     def insert(self, table: str, row: dict[str, Any]) -> int:
         rows = self.tables.setdefault(table, [])
-        new = {key: self._value(key, value) for key, value in row.items()}
+        new = {key: self._value(table, key, value) for key, value in row.items()}
         new["id"] = max((old["id"] for old in rows), default=0) + 1
         rows.append(new)
         return int(new["id"])
@@ -111,11 +112,11 @@ class MemoryStore:
 
     def update(self, table: str, row_id: int, changes: dict[str, Any]) -> None:
         row = next(row for row in self.tables[table] if row["id"] == row_id)
-        row.update({key: self._value(key, value) for key, value in changes.items()})
+        row.update({key: self._value(table, key, value) for key, value in changes.items()})
 
     def replace(self, table: str, row: dict[str, Any]) -> None:
         self.tables[table] = [old for old in self.tables.get(table, []) if old["account"] != row["account"]]
-        self.tables[table].append({key: self._value(key, value) for key, value in row.items()})
+        self.tables[table].append({key: self._value(table, key, value) for key, value in row.items()})
 
     def delete_account(self, account: str) -> None:
         _guard_live(account)
@@ -151,10 +152,10 @@ class MemoryStore:
         return found if limit is None else found[:limit]
 
     @staticmethod
-    def _value(column: str, value: Any) -> Any:
+    def _value(table: str, column: str, value: Any) -> Any:
         """Checked like the database would store it; JSON goes through text, as in MySQL."""
         value = checked(value)
-        if column in JSON_COLUMNS and value is not None:
+        if column in JSON_COLUMNS.get(table, ()) and value is not None:
             return json.loads(json.dumps(value))
         return value
 
@@ -179,7 +180,7 @@ class DbStore:
         columns = list(row)
         sql = f"INSERT INTO {table} ({_names(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
         with self.connection.cursor() as cursor:
-            cursor.execute(sql, [self._value(column, row[column]) for column in columns])
+            cursor.execute(sql, [self._value(table, column, row[column]) for column in columns])
             return int(cursor.lastrowid)
 
     def insert_many(self, table: str, rows: list[dict[str, Any]]) -> None:
@@ -188,19 +189,19 @@ class DbStore:
         columns = list(rows[0])
         sql = f"INSERT INTO {table} ({_names(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
         with self.connection.cursor() as cursor:
-            cursor.executemany(sql, [[self._value(column, row[column]) for column in columns] for row in rows])
+            cursor.executemany(sql, [[self._value(table, column, row[column]) for column in columns] for row in rows])
 
     def update(self, table: str, row_id: int, changes: dict[str, Any]) -> None:
         columns = list(changes)
         sql = f"UPDATE {table} SET {', '.join(f'`{column}` = %s' for column in columns)} WHERE id = %s"
         with self.connection.cursor() as cursor:
-            cursor.execute(sql, [*(self._value(column, changes[column]) for column in columns), row_id])
+            cursor.execute(sql, [*(self._value(table, column, changes[column]) for column in columns), row_id])
 
     def replace(self, table: str, row: dict[str, Any]) -> None:
         columns = list(row)
         sql = f"REPLACE INTO {table} ({_names(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
         with self.connection.cursor() as cursor:
-            cursor.execute(sql, [self._value(column, row[column]) for column in columns])
+            cursor.execute(sql, [self._value(table, column, row[column]) for column in columns])
 
     def delete_account(self, account: str) -> None:
         _guard_live(account)
@@ -218,7 +219,7 @@ class DbStore:
             "ON DUPLICATE KEY UPDATE id = id"
         )
         with self.connection.cursor() as cursor:
-            cursor.executemany(sql, [[self._value(column, row[column]) for column in columns] for row in rows])
+            cursor.executemany(sql, [[self._value(table, column, row[column]) for column in columns] for row in rows])
 
     def rows(
         self, table: str, *, order: str = "id", descending: bool = False, limit: int | None = None, **match: Any
@@ -229,10 +230,12 @@ class DbStore:
         sql = f"SELECT * FROM {table}" + (f" WHERE {where}" if where else "") + f" ORDER BY `{order}`"
         sql += " DESC" if descending else ""
         sql += f" LIMIT {int(limit)}" if limit is not None else ""
-        values = [self._value(column, value) for column, value in match.items() if value is not None]
+        values = [self._value(table, column, value) for column, value in match.items() if value is not None]
         with self.connection.cursor() as cursor:
             cursor.execute(sql, values)
-            return [{column: self._read(column, value) for column, value in row.items()} for row in cursor.fetchall()]
+            return [
+                {column: self._read(table, column, value) for column, value in row.items()} for row in cursor.fetchall()
+            ]
 
     def commit(self) -> None:
         self.connection.commit()
@@ -249,19 +252,19 @@ class DbStore:
         return row is not None and row["taken"] == 1
 
     @staticmethod
-    def _value(column: str, value: Any) -> Any:
+    def _value(table: str, column: str, value: Any) -> Any:
         value = checked(value)
-        if column in JSON_COLUMNS and value is not None:
+        if column in JSON_COLUMNS.get(table, ()) and value is not None:
             return json.dumps(value)
         if isinstance(value, datetime):
             return value.replace(tzinfo=None)
         return value
 
     @staticmethod
-    def _read(column: str, value: Any) -> Any:
+    def _read(table: str, column: str, value: Any) -> Any:
         """As the engine wrote it: times in UTC, JSON as dicts."""
         if isinstance(value, datetime):
             return value.replace(tzinfo=UTC)
-        if column in JSON_COLUMNS and isinstance(value, str):
+        if column in JSON_COLUMNS.get(table, ()) and isinstance(value, str):
             return json.loads(value)
         return value

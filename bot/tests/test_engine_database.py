@@ -73,6 +73,30 @@ def test_t04_62_the_run_command_of_a_second_copy_writes_an_event_and_exits_with_
     first.connection.close()
 
 
+def test_t18_a_command_added_by_the_admin_panel_is_handled_on_mysql(clean_live: None, admin_db: Connection) -> None:
+    with admin_db.cursor() as cursor:
+        cursor.execute("DELETE FROM bot_commands")
+        cursor.execute(
+            "INSERT INTO bot_commands (command, source, requested_by, status, requested_at) "
+            "VALUES ('pause', 'admin', 'admin@example.com', 'requested', UTC_TIMESTAMP(3))"
+        )
+    admin_db.commit()
+    store = DbStore(connect())
+    clock = FixedClock(T0)
+    engine = Engine(store, FakeMarket(clock), clock)
+    engine.start()
+    engine.tick()
+
+    with admin_db.cursor() as cursor:
+        cursor.execute("SELECT status, result FROM bot_commands")
+        row = one(cursor)
+        cursor.execute("DELETE FROM bot_commands")
+    admin_db.commit()
+    assert row["status"] == "done"
+    assert row["result"].startswith("paused")
+    store.connection.close()
+
+
 def test_g_mysql_going_away_mid_pass_reconnects_and_writes_nothing_twice(
     clean_live: None,
     admin_db: Connection,
