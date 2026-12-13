@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from paperbot import dataset, db, replay, stress
-from paperbot.clock import SystemClock
+from paperbot.clock import SystemClock, from_ms, to_ms
 from paperbot.decimals import pct, rounded, usd
 from paperbot.engine import Engine, SecondCopy
 from paperbot.exchange import TradingRules
@@ -85,14 +85,12 @@ def run_live() -> int:
     store = DbStore(db.connect(), connect=db.connect)
     engine = Engine(store, HyperliquidInfo(), SystemClock(), COIN)
     try:
-        print("Live paper trading started. Real orders: none, ever.", flush=True)
         engine.run(stopping.is_set, pause)
     except SecondCopy as error:
         store.rollback()
         message = f"A second copy of the engine was started and stopped at once: {error}."
-        store.insert(
-            "events", {"account": "live", "type": "second_copy", "message": message, "occurred_at": SystemClock().now()}
-        )
+        now = from_ms(to_ms(SystemClock().now()))
+        store.insert("events", {"account": "live", "type": "second_copy", "message": message, "occurred_at": now})
         store.commit()
         print(message, file=sys.stderr)
         return 1

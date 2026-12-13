@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from paperbot import db
+from paperbot.__main__ import run_live
 from paperbot.clock import FixedClock
 from paperbot.db import Connection
 from paperbot.engine import LOCK_NAME, Engine, SecondCopy
@@ -53,6 +54,23 @@ def test_t04_62_mysql_lets_only_one_engine_hold_the_live_account(clean_live: Non
     first.connection.close()
     assert second.lock(LOCK_NAME)
     second.connection.close()
+
+
+def test_t04_62_the_run_command_of_a_second_copy_writes_an_event_and_exits_with_1(
+    clean_live: None, admin_db: Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = DbStore(connect())
+    clock = FixedClock(T0)
+    Engine(first, FakeMarket(clock), clock).start()
+
+    assert run_live() == 1
+
+    assert "A second copy of the engine was started and stopped at once" in capsys.readouterr().err
+    with admin_db.cursor() as cursor:
+        cursor.execute("SELECT COUNT(*) AS n FROM events WHERE account = 'live' AND type = 'second_copy'")
+        assert one(cursor)["n"] == 1
+    admin_db.commit()
+    first.connection.close()
 
 
 def test_g_mysql_going_away_mid_pass_reconnects_and_writes_nothing_twice(

@@ -88,6 +88,7 @@ class Engine:
             raise SecondCopy("another engine is already running the live account")
         self.start_capital = self.store.rows("accounts", code=ACCOUNT, order="code")[0]["start_capital"]
         self.restore()
+        print("Live paper trading started. Real orders: none, ever.", flush=True)
 
     def restore(self) -> None:
         """The state as the database has it (T02, T03)."""
@@ -329,8 +330,8 @@ class Engine:
         )
         reason = (
             f"no market data was handled from {start:%b %d, %Y %H:%M:%S} to {now:%H:%M:%S} UTC "
-            f"(the bot was not running or the exchange did not answer): {filled} grid orders filled from 1-minute "
-            f"candles, funding paid for {paid} hours; take-profit is checked only at the current price"
+            f"(the bot was not running, or the exchange or MySQL did not answer): {filled} grid orders filled from "
+            f"1-minute candles, funding paid for {paid} hours; take-profit is checked only at the current price"
         )
         if missing_until is not None:
             reason += f"; no 1-minute data from {start:%b %d %H:%M} to {missing_until:%b %d %H:%M} UTC"
