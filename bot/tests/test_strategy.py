@@ -129,6 +129,9 @@ def test_stop_loss_further_below_first_order_than_grid_overlap_is_accepted() -> 
         ("taker_fee", "-0.0001", "taker fee -0.01% must be from 0% to 1%"),
         ("maker_fee", "0.02", "maker fee 2% must be from 0% to 1%"),
         ("replay_slippage", "-0.0005", "replay slippage -0.05% must be from 0% to 1%"),
+        ("taker_fee", "0.0004501", "taker fee 0.04501% may have at most 6 decimals"),
+        ("maker_fee", "0.0000001", "maker fee 0.00001% may have at most 6 decimals"),
+        ("replay_slippage", "0.00050001", "replay slippage 0.050001% may have at most 6 decimals"),
         (
             "drawdown_alert_2",
             "0.05",
@@ -228,3 +231,8 @@ def test_every_decision_including_refusals_has_a_reason_in_words() -> None:
         words = decision.reason.split(": ", 1)[1]
         assert len(words.split()) >= 6, decision.reason
         assert "None" not in decision.reason
+
+
+def test_grid_size_is_rounded_down_to_8_decimals() -> None:
+    params = StrategyParams(deposit_fraction=Decimal("0.333"), leverage=1)
+    assert params.grid_size(Decimal("1234.56789012345")) == Decimal("411.11110741")

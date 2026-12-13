@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Any
 
-from paperbot.decimals import dec
+from paperbot.decimals import dec, floor_to
 
 # Field: (lowest, highest) allowed, both included. Fractions: 0.006 = 0.6%.
 LIMITS: dict[str, tuple[Decimal, Decimal]] = {
@@ -30,8 +30,11 @@ LIMITS: dict[str, tuple[Decimal, Decimal]] = {
 }
 # Fields shown as plain numbers, not as percentages.
 PLAIN = {"leverage", "max_grid_to_capital", "order_count", "density"}
-# The exact price check raises numbers to the power of the density's denominator: 2 decimals keep it fast.
-DENSITY_DECIMALS = 2
+# Most decimals allowed. Density: the exact price check raises numbers to the power of its denominator,
+# 2 decimals keep that fast. Fees and slippage: so every fee and Replay price stays exact in 18 decimals.
+MAX_DECIMALS = {"density": 2, "taker_fee": 6, "maker_fee": 6, "replay_slippage": 6}
+# Grid size is rounded down to this many decimals.
+GRID_SIZE_DECIMALS = 8
 
 
 @dataclass(frozen=True)
@@ -53,8 +56,8 @@ class StrategyParams:
     replay_slippage: Decimal = Decimal("0.0005")
 
     def grid_size(self, capital: Decimal) -> Decimal:
-        """The whole grid in USDC: the bot's deposit times the leverage."""
-        return capital * self.deposit_fraction * self.leverage
+        """The whole grid in USDC: the bot's deposit times the leverage, rounded down to 8 decimals."""
+        return floor_to(capital * self.deposit_fraction * self.leverage, GRID_SIZE_DECIMALS)
 
     def problems(self) -> list[str]:
         """Settings the engine will not trade with, in words. Empty when all is fine."""
@@ -68,8 +71,10 @@ class StrategyParams:
                     f"{_label(name)} {_show(name, Decimal(value))} must be from {_show(name, lowest)} "
                     f"to {_show(name, highest)}"
                 )
-        if self.density.normalize().as_tuple().exponent < -DENSITY_DECIMALS:  # type: ignore[operator]
-            found.append(f"density {self.density} may have at most {DENSITY_DECIMALS} decimals")
+        for name, decimals in MAX_DECIMALS.items():
+            value = getattr(self, name)
+            if value.normalize().as_tuple().exponent < -decimals:
+                found.append(f"{_label(name)} {_show(name, value)} may have at most {decimals} decimals")
         if self.stop_loss is not None and self.stop_loss <= self.grid_overlap:
             found.append(
                 f"stop-loss {_show('stop_loss', self.stop_loss)} below the first order must be further down "
