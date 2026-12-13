@@ -455,7 +455,8 @@ The journal: every decision with its reason in words, including refusals
 
 Things the owner should hear about. The admin panel turns live-account events into notifications and sets
 `notified_at`; Replay events are never sent. The live engine also writes `downtime` (T06), `engine_error`
-(a pass was rolled back) and `second_copy` (T04).
+(a pass was rolled back), `second_copy` (T04) and `cycle_refused`: once per new reason when no cycle starts because
+of the settings, the capital or the exchange's terms (T13, T21), which do not pass by themselves.
 
 ### `equity_points` — written by the engine
 

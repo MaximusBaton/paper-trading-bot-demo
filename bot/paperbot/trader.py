@@ -142,11 +142,13 @@ class Trader:
             },
         )
 
-    def refuse_once(self, at: datetime, decision: Decision) -> None:
-        """A refusal is written when it changes, not on every price update."""
-        if decision.reason != self.last_refusal:
-            self.decide(at, decision)
-            self.last_refusal = decision.reason
+    def refuse_once(self, at: datetime, decision: Decision) -> bool:
+        """A refusal is written when it changes, not on every price update. True when it was written."""
+        if decision.reason == self.last_refusal:
+            return False
+        self.decide(at, decision)
+        self.last_refusal = decision.reason
+        return True
 
     def notify(self, at: datetime, event: Event, cycle_id: int | None = None) -> None:
         self.store.insert(

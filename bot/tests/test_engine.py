@@ -548,6 +548,37 @@ def test_t10_t13_t21_69_resume_starts_no_cycle_while_the_cause_remains() -> None
     assert bot.trader.cycle is not None
 
 
+def test_t13_t21_a_refusal_that_needs_a_person_is_announced_once() -> None:
+    bot = Bot().started()
+    bot.market.max_leverage = 5
+    bot.command("emergency_stop")
+    bot.tick()
+    bot.command("resume")
+    bot.tick(130, every=SECOND)
+
+    alerts = bot.rows("events", type="cycle_refused")
+    assert [row["message"] for row in alerts] == [
+        "Cycle not started: the exchange now allows at most 5x leverage for HYPE, the strategy needs 10x."
+    ]
+
+    bot.market.max_leverage = 10
+    bot.market.listed = False
+    bot.tick(61, every=SECOND)
+    assert len(bot.rows("events", type="cycle_refused")) == 2
+
+
+def test_a_refusal_that_passes_by_itself_is_not_announced() -> None:
+    bot = Bot().started()
+    bot.command("pause")
+    cycle = bot.trader.cycle
+    assert cycle is not None and cycle.take_profit_price is not None
+    bot.at(cycle.take_profit_price + d("0.01"))
+    bot.tick(5)
+    assert bot.trader.cycle is None
+    assert bot.rows("decisions", action=NOT_STARTED)
+    assert bot.rows("events", type="cycle_refused") == []
+
+
 # Emergency stop (T14)
 
 

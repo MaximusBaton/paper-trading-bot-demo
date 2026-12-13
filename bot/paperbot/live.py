@@ -12,7 +12,7 @@ from typing import Any
 from paperbot.clock import from_ms, to_ms
 from paperbot.exchange import Book, BookLevel, Candle, FundingRate
 from paperbot.grid import target_usdc
-from paperbot.journal import Decision
+from paperbot.journal import Decision, Event
 from paperbot.paper import (
     MarketFill,
     Refused,
@@ -26,6 +26,8 @@ from paperbot.params import StrategyParams
 from paperbot.strategy import NOT_STARTED, STARTED, Market, check_new_cycle
 from paperbot.trader import Fill, GridOrder, Trader
 
+# Reasons for no new cycle that need a person: settings, the account, or the exchange's terms (T13, T21).
+ALERTED_REFUSALS = {"settings", "no_capital", "not_listed", "leverage_limit", "grid_above_limit"}
 WORDS = {"stop_loss": "stop-loss", "liquidation": "liquidation", "emergency_stop": "emergency stop"}
 
 
@@ -137,7 +139,9 @@ class LiveSession:
             return
         decision = check_new_cycle(market, params, trader.cash)
         if decision.action != STARTED:
-            trader.refuse_once(now, decision)
+            if trader.refuse_once(now, decision) and (decision.details or {}).get("problem") in ALERTED_REFUSALS:
+                # T13, T21: these causes do not pass by themselves, so the owner hears about them once.
+                trader.notify(now, Event("cycle_refused", decision.reason[0].upper() + decision.reason[1:] + "."))
             return
         budget = target_usdc(params.grid_size(trader.cash), params)[0]
         bought = buy_with_budget(book, budget, trader.rules.size_decimals)
