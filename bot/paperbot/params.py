@@ -1,10 +1,37 @@
-"""Strategy settings. The admin panel writes them to the settings table; a cycle keeps its own copy."""
+"""Strategy settings. The admin panel writes them to the settings table; a cycle keeps its own copy.
+
+Allowed values are in LIMITS below and in docs/contract.md; the admin panel checks the same.
+"""
 
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Any
 
-from paperbot.decimals import dec, pct
+from paperbot.decimals import dec
+
+# Field: (lowest, highest) allowed, both included. Fractions: 0.006 = 0.6%.
+LIMITS: dict[str, tuple[Decimal, Decimal]] = {
+    "deposit_fraction": (Decimal("0.001"), Decimal("1")),
+    # Hyperliquid's highest maximum leverage is 40x; the exchange's limit for HYPE is checked separately.
+    "leverage": (Decimal("1"), Decimal("40")),
+    "max_grid_to_capital": (Decimal("0.1"), Decimal("10")),
+    "order_count": (Decimal("2"), Decimal("50")),
+    "grid_overlap": (Decimal("0.01"), Decimal("0.9")),
+    "martingale": (Decimal("0"), Decimal("1")),
+    "density": (Decimal("0.5"), Decimal("3")),
+    "take_profit": (Decimal("0.001"), Decimal("0.1")),
+    "stop_loss": (Decimal("0.01"), Decimal("0.95")),
+    "taker_fee": (Decimal("0"), Decimal("0.01")),
+    "maker_fee": (Decimal("0"), Decimal("0.01")),
+    "drawdown_alert_1": (Decimal("0.01"), Decimal("0.99")),
+    "drawdown_alert_2": (Decimal("0.01"), Decimal("0.99")),
+    "drawdown_block": (Decimal("0.01"), Decimal("0.99")),
+    "replay_slippage": (Decimal("0"), Decimal("0.01")),
+}
+# Fields shown as plain numbers, not as percentages.
+PLAIN = {"leverage", "max_grid_to_capital", "order_count", "density"}
+# The exact price check raises numbers to the power of the density's denominator: 2 decimals keep it fast.
+DENSITY_DECIMALS = 2
 
 
 @dataclass(frozen=True)
@@ -32,15 +59,28 @@ class StrategyParams:
     def problems(self) -> list[str]:
         """Settings the engine will not trade with, in words. Empty when all is fine."""
         found = []
-        if self.order_count < 2:
-            found.append(f"the grid needs at least 2 orders, it has {self.order_count}")
-        if not Decimal(0) < self.grid_overlap < Decimal(1):
-            found.append(f"grid overlap {pct(self.grid_overlap)} must be between 0% and 100%")
+        for name, (lowest, highest) in LIMITS.items():
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not lowest <= Decimal(value) <= highest:
+                found.append(
+                    f"{_label(name)} {_show(name, Decimal(value))} must be from {_show(name, lowest)} "
+                    f"to {_show(name, highest)}"
+                )
+        if self.density.normalize().as_tuple().exponent < -DENSITY_DECIMALS:  # type: ignore[operator]
+            found.append(f"density {self.density} may have at most {DENSITY_DECIMALS} decimals")
         if self.stop_loss is not None and self.stop_loss <= self.grid_overlap:
             found.append(
-                f"stop-loss {pct(self.stop_loss)} below the first order must be further down than "
-                f"the grid overlap of {pct(self.grid_overlap)}: otherwise it would close the "
-                "position before the last grid order"
+                f"stop-loss {_show('stop_loss', self.stop_loss)} below the first order must be further down "
+                f"than the grid overlap of {_show('grid_overlap', self.grid_overlap)}: otherwise it would close "
+                "the position before the last grid order"
+            )
+        if not self.drawdown_alert_1 < self.drawdown_alert_2 < self.drawdown_block:
+            found.append(
+                f"drawdown limits must grow: first alert {_show('drawdown_alert_1', self.drawdown_alert_1)}, "
+                f"second alert {_show('drawdown_alert_2', self.drawdown_alert_2)}, "
+                f"no new cycles from {_show('drawdown_block', self.drawdown_block)}"
             )
         return found
 
@@ -69,3 +109,14 @@ class StrategyParams:
             drawdown_block=dec(row["drawdown_block"]),
             replay_slippage=dec(row["replay_slippage"]),
         )
+
+
+def _label(name: str) -> str:
+    return name.replace("_", " ").replace("stop loss", "stop-loss")
+
+
+def _show(name: str, value: Decimal) -> str:
+    """0.006 -> 0.6%, exactly; plain numbers as they are."""
+    if name in PLAIN:
+        return f"{value.normalize():f}" + ("x" if name in ("leverage", "max_grid_to_capital") else "")
+    return f"{(value * 100).normalize():f}%"

@@ -80,6 +80,13 @@ def test_order_prices_follow_exchange_rules_5_significant_figures_at_most_4_deci
         assert not is_at_or_below_formula(HYPE.price_above(price), entry, level.level, PARAMS)
 
 
+def test_the_whole_engine_calculates_with_50_significant_digits() -> None:
+    import decimal
+
+    assert decimal.getcontext().prec == 50
+    assert Decimal(1) / Decimal(3) == Decimal("0." + "3" * 50)
+
+
 def test_the_exact_price_check_agrees_with_the_formula() -> None:
     # Order 1 at P = 100: 100 * (1 - 0.35 * (1/11)^1.6) = 99.2451863...
     assert is_at_or_below_formula(Decimal("99.2451"), Decimal(100), 1, PARAMS)

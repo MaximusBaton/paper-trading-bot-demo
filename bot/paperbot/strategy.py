@@ -36,6 +36,14 @@ def check_new_cycle(market: Market, params: StrategyParams, capital: Decimal) ->
             "stale_data",
             f"market data is stale: {'; '.join(market.freshness.problems)}",
         )
+    if problems := params.problems():
+        return _refuse("settings", f"settings not accepted: {'; '.join(problems)}")
+    if capital <= 0:
+        # Possible after a liquidation: nothing is left to trade with.
+        return _refuse(
+            "no_capital",
+            f"the account has no capital left ({usd(capital)} USDC). A person has to decide what to do next",
+        )
     asset, rules = market.asset, market.rules
     if asset is None or rules is None or not asset.listed:
         return _refuse("not_listed", f"{market.coin} is no longer listed on the exchange")
@@ -45,8 +53,6 @@ def check_new_cycle(market: Market, params: StrategyParams, capital: Decimal) ->
             f"the exchange now allows at most {asset.max_leverage}x leverage for {market.coin}, "
             f"the strategy needs {params.leverage}x",
         )
-    if problems := params.problems():
-        return _refuse("settings", f"settings not accepted: {'; '.join(problems)}")
 
     grid_size = params.grid_size(capital)
     limit = params.max_grid_to_capital * capital

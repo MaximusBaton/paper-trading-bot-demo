@@ -1,15 +1,18 @@
 """Checks before a new cycle: each refusal has a reason in words, with numbers."""
 
+import time
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
 from paperbot.exchange import AssetInfo
 from paperbot.freshness import Freshness, check_freshness
+from paperbot.grid import build_grid
 from paperbot.journal import Decision
-from paperbot.params import StrategyParams
+from paperbot.params import LIMITS, StrategyParams
 from paperbot.strategy import NOT_STARTED, STARTED, Market, check_new_cycle
 from tests.common import HYPE, NOW
 
@@ -99,12 +102,83 @@ def test_stop_loss_not_further_below_first_order_than_grid_overlap_is_rejected(s
     assert params.problems()
     decision = check_new_cycle(MARKET, params, CAPITAL)
     refused(decision, "settings")
-    assert "further down than the grid overlap of 35.0%" in decision.reason
+    assert "further down than the grid overlap of 35%" in decision.reason
 
 
 def test_stop_loss_further_below_first_order_than_grid_overlap_is_accepted() -> None:
     assert StrategyParams(stop_loss=Decimal("0.4")).problems() == []
     assert StrategyParams(stop_loss=None).problems() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "text"),
+    [
+        ("take_profit", "0", "take profit 0% must be from 0.1% to 10%"),
+        ("take_profit", "-0.01", "take profit -1% must be from 0.1% to 10%"),
+        ("density", "0", "density 0 must be from 0.5 to 3"),
+        ("density", "-1", "density -1 must be from 0.5 to 3"),
+        ("density", "1.63745", "density 1.63745 may have at most 2 decimals"),
+        ("martingale", "-1", "martingale -100% must be from 0% to 100%"),
+        ("stop_loss", "1.5", "stop-loss 150% must be from 1% to 95%"),
+        ("deposit_fraction", "0", "deposit fraction 0% must be from 0.1% to 100%"),
+        ("leverage", 0, "leverage 0x must be from 1x to 40x"),
+        ("leverage", 41, "leverage 41x must be from 1x to 40x"),
+        ("order_count", 1, "order count 1 must be from 2 to 50"),
+        ("grid_overlap", "1", "grid overlap 100% must be from 1% to 90%"),
+        ("max_grid_to_capital", "0", "max grid to capital 0x must be from 0.1x to 10x"),
+        ("taker_fee", "-0.0001", "taker fee -0.01% must be from 0% to 1%"),
+        ("maker_fee", "0.02", "maker fee 2% must be from 0% to 1%"),
+        ("replay_slippage", "-0.0005", "replay slippage -0.05% must be from 0% to 1%"),
+        (
+            "drawdown_alert_2",
+            "0.05",
+            "drawdown limits must grow: first alert 10%, second alert 5%, no new cycles from 30%",
+        ),
+        (
+            "drawdown_block",
+            "0.2",
+            "drawdown limits must grow: first alert 10%, second alert 20%, no new cycles from 20%",
+        ),
+    ],
+)
+def test_settings_outside_their_limits_are_refused_with_a_reason_instead_of_trading(
+    name: str, value: str | int, text: str
+) -> None:
+    changes: dict[str, Any] = {name: Decimal(value) if isinstance(value, str) else value}
+    params = replace(StrategyParams(), **changes)
+    assert text in params.problems()
+    decision = check_new_cycle(MARKET, params, CAPITAL)
+    refused(decision, "settings")
+    assert text in decision.reason
+
+
+def test_settings_at_the_edges_of_their_limits_are_accepted() -> None:
+    for name, (lowest, highest) in LIMITS.items():
+        for value in (lowest, highest):
+            changes: dict[str, Any] = {name: int(value) if name in ("leverage", "order_count") else value}
+            params = replace(StrategyParams(), **changes)
+            if name == "stop_loss" and value <= params.grid_overlap:
+                continue
+            if name.startswith("drawdown"):
+                continue
+            assert params.problems() == [], (name, value)
+
+
+def test_the_slowest_allowed_grid_is_still_quick() -> None:
+    # 50 orders and density 2.99 = 299/100: the exact price check raises to the powers 100 and 299.
+    params = StrategyParams(order_count=50, density=Decimal("2.99"), max_grid_to_capital=Decimal("10"))
+    started = time.perf_counter()
+    build_grid(Decimal("61.578"), CAPITAL, params, HYPE)
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize(("capital", "shown"), [("0", "0.00"), ("-120.5", "-120.50")])
+def test_no_cycle_without_capital_left_with_a_clear_reason(capital: str, shown: str) -> None:
+    decision = check_new_cycle(MARKET, StrategyParams(), Decimal(capital))
+    refused(decision, "no_capital")
+    assert decision.reason == (
+        f"cycle not started: the account has no capital left ({shown} USDC). A person has to decide what to do next"
+    )
 
 
 @pytest.mark.parametrize(
