@@ -1,0 +1,125 @@
+"""Command line: docker compose run --rm bot <command>. Run with --help for the list."""
+
+import argparse
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from paperbot import dataset
+from paperbot.clock import SystemClock
+from paperbot.decimals import pct, rounded, usd
+from paperbot.exchange import TradingRules
+from paperbot.freshness import check_freshness
+from paperbot.grid import build_grid, formula_price, full_grid, full_grid_loss
+from paperbot.hyperliquid import MIN_ORDER_VALUE, PERP_MAX_DECIMALS, PRICE_SIGNIFICANT_FIGURES, HyperliquidInfo
+from paperbot.params import StrategyParams
+from paperbot.position import Position
+from paperbot.risk import liquidation_price
+from paperbot.strategy import Market, check_new_cycle
+
+COIN = "HYPE"
+DROPS = (Decimal("0.35"), Decimal("0.5"), Decimal("0.6"), Decimal("0.7"))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="bot", description="Paper-trading engine. It never sends real orders.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    grid = commands.add_parser("grid", help="print the grid for an entry price, without network")
+    grid.add_argument("--price", type=Decimal, required=True)
+    grid.add_argument("--capital", type=Decimal, default=Decimal("10000"))
+    grid.add_argument("--size-decimals", type=int, default=2, help="exchange size step (HYPE: 2)")
+
+    commands.add_parser("check", help="read HYPE market data once and show what the bot would do")
+
+    download = commands.add_parser("download-dataset", help="save the Replay data set")
+    download.add_argument("--out", type=Path, default=Path("data/hype-15m.json"))
+
+    args = parser.parse_args()
+    if args.command == "grid":
+        print_grid(args.price, args.capital, offline_rules(args.size_decimals))
+    elif args.command == "check":
+        check()
+    elif args.command == "download-dataset":
+        data = dataset.download(HyperliquidInfo(), COIN, SystemClock().now())
+        dataset.save(data, args.out)
+        print(
+            f"Saved {len(data.candles)} candles from {data.candles[0].open_time:%Y-%m-%d %H:%M} UTC "
+            f"to {data.candles[-1].close_time:%Y-%m-%d %H:%M} UTC and {len(data.funding)} funding rates "
+            f"to {args.out}"
+        )
+
+
+def offline_rules(size_decimals: int) -> TradingRules:
+    return TradingRules(
+        size_decimals=size_decimals,
+        price_significant_figures=PRICE_SIGNIFICANT_FIGURES,
+        price_max_decimals=PERP_MAX_DECIMALS - size_decimals,
+        min_order_value=MIN_ORDER_VALUE,
+        maintenance_margin_rate=Decimal("0.05"),
+    )
+
+
+def print_grid(price: Decimal, capital: Decimal, rules: TradingRules) -> None:
+    params = StrategyParams()
+    grid_size = params.grid_size(capital)
+    print(
+        f"Grid for entry price {price}, capital {usd(capital)} USDC: grid size {usd(grid_size)} USDC "
+        f"({rounded(grid_size / capital, 2)}x of capital)\n"
+    )
+    print(f"{'order':>5}  {'formula price':>13}  {'order price':>11}  {'size':>9}  {'USDC':>10}")
+    levels = build_grid(price, grid_size, params, rules)
+    for level in levels:
+        formula = rounded(formula_price(price, level.level, params), 4)
+        print(f"{level.level:>5}  {formula:>13}  {level.price:>11}  {level.size:>9}  {usd(level.cost):>10}")
+    position = Position()
+    for level in levels:
+        position = position.add(level.price, level.size)
+    print(f"\nTotal: {usd(position.cost)} USDC for {position.size} {COIN}")
+    print(f"Average price with the whole grid filled: {rounded(position.average_price, 4)}")
+    print(f"Take-profit then: {rounded(position.take_profit_price(params.take_profit), 4)}")
+    liquidation = liquidation_price(capital, position.size, position.cost, rules.maintenance_margin_rate)
+    print(f"Liquidation price then: {'none above zero' if liquidation is None else rounded(liquidation, 4)}")
+    theory = full_grid(price, grid_size, params)
+    print(f"\nWithout rounding: average price {rounded(theory.average_price, 2)}. Loss of the whole grid,")
+    print("before fees and funding, as a share of capital:")
+    for drop in DROPS:
+        print(f"  price {pct(drop, 0)} below entry: {pct(full_grid_loss(params, drop))}")
+
+
+def check() -> None:
+    clock = SystemClock()
+    exchange = HyperliquidInfo()
+    asset = exchange.asset_info(COIN)
+    if asset is None:
+        print(f"The exchange does not list {COIN}.")
+        return
+    rules = exchange.trading_rules(asset)
+    book = exchange.book(COIN)
+    now = clock.now()
+    candles = exchange.candles(COIN, "1m", now - timedelta(minutes=4), now)
+    received = clock.now()
+    best_bid, best_ask = book.bids[0], book.asks[0]
+    print(
+        f"{COIN}: listed {asset.listed}, max leverage {asset.max_leverage}x, size step {asset.size_decimals} decimals"
+    )
+    print(f"Oracle price {asset.oracle_price}, funding rate this hour {asset.funding_rate}")
+    print(
+        f"Order book at {book.time:%Y-%m-%d %H:%M:%S} UTC: best bid {best_bid.price} ({best_bid.size}), "
+        f"best ask {best_ask.price} ({best_ask.size}), {len(book.bids)} + {len(book.asks)} levels"
+    )
+    last = candles[-1]
+    state = "still open" if last.close_time >= received else "closed"
+    print(
+        f"Newest 1-minute candle {last.open_time:%H:%M} UTC ({state}): "
+        f"open {last.open}, high {last.high}, low {last.low}, close {last.close}"
+    )
+    freshness = check_freshness(received, book.time, received, last.open_time)
+    market = Market(COIN, asset, rules, best_ask.price, freshness)
+    decision = check_new_cycle(market, StrategyParams(), Decimal("10000"))
+    print(f"\nWith the default settings and 10,000 USDC the bot would decide:\n  {decision.reason}\n")
+    print_grid(best_ask.price, Decimal("10000"), rules)
+
+
+if __name__ == "__main__":
+    main()
