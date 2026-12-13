@@ -232,6 +232,35 @@ the reason (`bot/paperbot/params.py`); the admin panel refuses them too. Percent
 | `drawdown_block` | 0.3 | 1% … 99%, above both alerts | From this drawdown no new cycle until a person allows it (T19). |
 | `replay_slippage` | 0.0005 | 0% … 1%, at most 6 decimals | Replay only: market orders pay this much worse than the candle price. |
 
+## Independent check: `paper:verify`
+
+`php artisan paper:verify [live|replay|stress]` (admin panel, PHP, `admin/app/Verification/AccountCheck.php`)
+calculates the account again from the stored source data, with exact decimal arithmetic, and does not use the
+engine's totals. It runs once a day at 03:00 UTC and saves every run in `verification_runs`. Any difference is a
+problem named by its fill, funding payment, cycle, ledger entry or equity point; then the command exits with 1.
+
+It walks the ledger in order, because every fill and funding payment moves the cash once, and checks:
+
+- **Order 0:** capital at the start = the cash then; grid size; live: the walk through the stored ask levels within
+  the budget, size, notional and price; Replay: open + slippage rounded up, size rounded down. The candle in the
+  source must be the stored candle, and the time must be the candle's.
+- **Every grid order:** the price is the highest valid exchange price that passes the exact check in "The grid",
+  and the next valid price above it fails; size by its share, rounded down.
+- **Grid fills:** at the order's own price; the best ask below it, or a 1-minute low below it in a candle that
+  started after the order's minute, or the Replay candle low below it.
+- **Sales:** the whole position; live: the walk through the stored bid levels; Replay: take-profit at its price when
+  the high minus slippage reaches it, stop-loss or liquidation at the trigger or the open minus slippage, with the
+  trigger calculated again (liquidation from the cash at that moment).
+- **Fees** = notional × the cycle's fee rate. **Funding** = −(position at that time × price × rate); without an
+  oracle price, the price is the close of the previous stored candle.
+- **Ledger:** every balance; every fill and payment booked once; trade result = sale − cost.
+- **Cycles:** position, average and take-profit price, stop and liquidation price, fees, funding, result, status,
+  order statuses, when the grid was exhausted.
+- **Equity points:** cash + position × price − cost at that moment, and the drawdown from the highest equity.
+
+What it cannot calculate again: the oracle price and the funding rate (they are stored as the exchange gave them);
+the liquidation trigger of a live sale (the price may have been reached by a 1-minute candle between order books).
+
 ## Tables
 
 ### `accounts` — written by migrations
