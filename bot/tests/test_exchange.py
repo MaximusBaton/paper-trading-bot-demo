@@ -174,6 +174,14 @@ def test_t07_after_each_exchange_failure_the_bot_waits_longer_up_to_a_cap() -> N
     assert health.pause == timedelta(0)
 
 
+def test_t07_the_pause_stays_at_60_seconds_after_thousands_of_failures_in_a_row() -> None:
+    # 5000 failures at 60 s each is more than three days of an unavailable exchange.
+    health = ExchangeHealth()
+    for _ in range(5000):
+        health.failure(NOW, "no connection: ConnectError")
+    assert health.pause == timedelta(seconds=60)
+
+
 def test_t07_a_series_of_failures_gives_one_failure_event_and_one_recovery_event() -> None:
     health = ExchangeHealth()
     events = []

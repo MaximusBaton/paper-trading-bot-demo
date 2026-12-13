@@ -19,7 +19,9 @@ class ExchangeHealth:
         """How long to wait before the next request: 2, 4, 8 ... seconds, at most 60."""
         if self.failures == 0:
             return timedelta(0)
-        return min(FIRST_PAUSE * int(2 ** (self.failures - 1)), LONGEST_PAUSE)
+        # The power stops growing once the pause is at its longest: 2 * 2**5 = 64 s > 60 s.
+        doublings = min(self.failures - 1, 5)
+        return min(FIRST_PAUSE * int(2**doublings), LONGEST_PAUSE)
 
     def failure(self, now: datetime, detail: str) -> list[Event]:
         self.failures += 1
