@@ -1,11 +1,12 @@
 """Command line: docker compose run --rm bot <command>. Run with --help for the list."""
 
 import argparse
+import time
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from paperbot import dataset
+from paperbot import dataset, db, replay, stress
 from paperbot.clock import SystemClock
 from paperbot.decimals import pct, rounded, usd
 from paperbot.exchange import TradingRules
@@ -15,9 +16,12 @@ from paperbot.hyperliquid import MIN_ORDER_VALUE, PERP_MAX_DECIMALS, PRICE_SIGNI
 from paperbot.params import StrategyParams
 from paperbot.position import Position
 from paperbot.risk import liquidation_price
+from paperbot.store import DbStore
 from paperbot.strategy import Market, check_new_cycle
+from paperbot.trader import Trader
 
 COIN = "HYPE"
+DATASET = Path("data/hype-15m.json")
 DROPS = (Decimal("0.35"), Decimal("0.5"), Decimal("0.6"), Decimal("0.7"))
 
 
@@ -33,13 +37,24 @@ def main() -> None:
     commands.add_parser("check", help="read HYPE market data once and show what the bot would do")
 
     download = commands.add_parser("download-dataset", help="save the Replay data set")
-    download.add_argument("--out", type=Path, default=Path("data/hype-15m.json"))
+    download.add_argument("--out", type=Path, default=DATASET)
+
+    replay_command = commands.add_parser("replay", help="run the strategy on saved candles, in seconds")
+    replay_command.add_argument(
+        "data",
+        nargs="?",
+        choices=["history", "stress"],
+        default="history",
+        help="history: the saved real HYPE candles (default); stress: the invented crash",
+    )
 
     args = parser.parse_args()
     if args.command == "grid":
         print_grid(args.price, args.capital, offline_rules(args.size_decimals))
     elif args.command == "check":
         check()
+    elif args.command == "replay":
+        run_replay(args.data)
     elif args.command == "download-dataset":
         data = dataset.download(HyperliquidInfo(), COIN, SystemClock().now())
         dataset.save(data, args.out)
@@ -48,6 +63,67 @@ def main() -> None:
             f"to {data.candles[-1].close_time:%Y-%m-%d %H:%M} UTC and {len(data.funding)} funding rates "
             f"to {args.out}"
         )
+
+
+def run_replay(which: str) -> None:
+    data = stress.make() if which == "stress" else dataset.load(DATASET)
+    account = "stress" if which == "stress" else "replay"
+    connection = db.connect()
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT * FROM settings WHERE id = 1")
+        settings = cursor.fetchone()
+        cursor.execute("SELECT start_capital FROM accounts WHERE code = %s", [account])
+        capital = cursor.fetchone()
+    if settings is None or capital is None:
+        raise SystemExit("The database has no settings yet: run the migrations first.")
+    started = time.perf_counter()
+    trader = replay.run(data, account, StrategyParams.from_row(settings), capital["start_capital"], DbStore(connection))
+    seconds = time.perf_counter() - started
+    print_summary(trader, data, which, seconds)
+
+
+def print_summary(trader: Trader, data: dataset.Dataset, which: str, seconds: float) -> None:
+    first, last = data.candles[0], data.candles[-1]
+    label = "INVENTED stress prices, not market data" if which == "stress" else "saved real HYPE candles"
+    print(
+        f"Replay ({label}): {first.open_time:%b %d, %Y %H:%M} to {last.close_time:%b %d, %Y %H:%M} UTC, "
+        f"{len(data.candles)} candles of 15 minutes, in {seconds:.1f} s."
+    )
+    print("Settings: read once from the settings table. No order book in Replay: market orders pay a fixed slippage.")
+    results = [result for _, result, _ in trader.closed]
+    if results:
+        number, _, longest = max(trader.closed, key=lambda closed: closed[2])
+        average = sum(results, Decimal(0)) / len(results)
+        print(
+            f"Closed cycles: {len(results)}, closed result {signed(sum(results, Decimal(0)))} USDC, "
+            f"average {signed(average)} USDC. Longest: cycle {number}, {duration(longest)}."
+        )
+    else:
+        print("Closed cycles: none.")
+    print(f"Fees paid: {usd(trader.total_fees)} USDC. Funding: {signed(trader.total_funding)} USDC.")
+    cycle = trader.cycle
+    last_close = last.close
+    if cycle is not None:
+        open_result = cycle.position.size * last_close - cycle.position.cost
+        print(
+            f"Still open: cycle {cycle.number}, {cycle.filled_levels} of {cycle.params.order_count} orders filled, "
+            f"open result {signed(open_result)} USDC at the last close {last_close}."
+        )
+    print(
+        f"Equity at the end: {usd(trader.equity(last_close))} USDC (start {usd(trader.start_capital)}), "
+        f"open result included. Largest drawdown: {pct(trader.worst_drawdown)}."
+    )
+    if trader.hold is not None:
+        print(f"Waiting for a person: {trader.hold[1]}. Replay takes no commands, so no new cycle started after that.")
+
+
+def duration(span: timedelta) -> str:
+    hours = int(span.total_seconds() + 1) // 3600
+    return f"{hours // 24} days {hours % 24} hours" if hours >= 24 else f"{hours} hours"
+
+
+def signed(value: Decimal) -> str:
+    return f"{'+' if value >= 0 else '−'}{usd(abs(value))}"
 
 
 def offline_rules(size_decimals: int) -> TradingRules:
