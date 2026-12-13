@@ -61,8 +61,9 @@ services:
       DB_DATABASE: ${DB_DATABASE}
       DB_USERNAME: ${ENGINE_DB_USERNAME}
       DB_PASSWORD: ${ENGINE_DB_PASSWORD}
-    # Stage 1: one look at the exchange data, then exit. The long-running process comes later.
-    command: ["check"]
+    # The live paper-trading engine. One copy only: a second one reports it and exits.
+    command: ["run"]
+    restart: unless-stopped
 
   # Engine checks: docker compose run --rm bot-tests pytest
   # Tests use the separate test database; the admin user there only prepares test data.

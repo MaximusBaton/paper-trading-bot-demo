@@ -1,6 +1,9 @@
 """Command line: docker compose run --rm bot <command>. Run with --help for the list."""
 
 import argparse
+import signal
+import sys
+import threading
 import time
 from datetime import timedelta
 from decimal import Decimal
@@ -9,6 +12,7 @@ from pathlib import Path
 from paperbot import dataset, db, replay, stress
 from paperbot.clock import SystemClock
 from paperbot.decimals import pct, rounded, usd
+from paperbot.engine import Engine, SecondCopy
 from paperbot.exchange import TradingRules
 from paperbot.freshness import check_freshness
 from paperbot.grid import build_grid, formula_price, full_grid, full_grid_loss
@@ -36,6 +40,8 @@ def main() -> None:
 
     commands.add_parser("check", help="read HYPE market data once and show what the bot would do")
 
+    commands.add_parser("run", help="the live paper-trading engine: runs until stopped")
+
     download = commands.add_parser("download-dataset", help="save the Replay data set")
     download.add_argument("--out", type=Path, default=DATASET)
 
@@ -53,6 +59,8 @@ def main() -> None:
         print_grid(args.price, args.capital, offline_rules(args.size_decimals))
     elif args.command == "check":
         check()
+    elif args.command == "run":
+        sys.exit(run_live())
     elif args.command == "replay":
         run_replay(args.data)
     elif args.command == "download-dataset":
@@ -63,6 +71,33 @@ def main() -> None:
             f"to {data.candles[-1].close_time:%Y-%m-%d %H:%M} UTC and {len(data.funding)} funding rates "
             f"to {args.out}"
         )
+
+
+def run_live() -> int:
+    """The live account on real market data, paper fills only. Stops cleanly on SIGTERM (docker compose stop)."""
+    stopping = threading.Event()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, lambda *_: stopping.set())
+
+    def pause(seconds: float) -> None:
+        stopping.wait(seconds)
+
+    store = DbStore(db.connect(), connect=db.connect)
+    engine = Engine(store, HyperliquidInfo(), SystemClock(), COIN)
+    try:
+        print("Live paper trading started. Real orders: none, ever.", flush=True)
+        engine.run(stopping.is_set, pause)
+    except SecondCopy as error:
+        store.rollback()
+        message = f"A second copy of the engine was started and stopped at once: {error}."
+        store.insert(
+            "events", {"account": "live", "type": "second_copy", "message": message, "occurred_at": SystemClock().now()}
+        )
+        store.commit()
+        print(message, file=sys.stderr)
+        return 1
+    print("Live paper trading stopped.", flush=True)
+    return 0
 
 
 def run_replay(which: str) -> None:

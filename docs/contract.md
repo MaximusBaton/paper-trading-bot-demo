@@ -154,9 +154,17 @@ Live mode only; Replay has no order book (see "Replay").
   than 18 decimals, it is truncated toward zero.
 - **Rate** = the actual rate of that hour from `fundingHistory`, not the current estimate from `metaAndAssetCtxs`.
 - **Price**, with its source stored next to it:
-  - live: the oracle price (`oraclePx`) from the first `metaAndAssetCtxs` answer read after the full hour (`oracle`);
-  - where there is no oracle price (Replay, hours the bot was down): the close of the last candle that ended
-    before the funding time (`candle_close`); in the very first candle of a data set, its open (`candle_open`).
+  - live: the oracle price (`oraclePx`) from the first `metaAndAssetCtxs` answer read after the full hour, within
+    its first 2 minutes (`oracle`);
+  - where there is no oracle price (Replay, hours the bot was down, no such answer 5 minutes after the hour): the
+    close of the last candle that ended before the funding time (`candle_close`). Live this is the 1-minute candle
+    that ends just before the hour, or, where the exchange no longer has 1-minute candles, the 1-hour candle that
+    ends at the same moment; the candle used is saved in `candles`. In the very first candle of a data set, its
+    open (`candle_open`).
+- **Which cycle.** The payment belongs to the cycle that held the position at the funding time, even when that
+  cycle has closed before the payment was handled (live: the rate is known only after the hour). The closed
+  cycle's `funding` and `result` are then calculated again with it. Live, the ledger entry is booked when the
+  payment is handled; `funding_time` is the rate's own time.
 
 ## Replay
 
@@ -222,6 +230,54 @@ The docs do not say how much weight each 60 candles or 20 rates add; the count a
 
 **Exchange failures** (no connection, HTTP 429, 5xx): pauses of 2, 4, 8, 16, 32, then 60 seconds between
 tries, one event when data stops and one when it comes back (T07).
+
+## Live engine
+
+`docker compose up -d bot` runs `bot run`: the live account on real market data, paper fills only. It stops
+cleanly on `docker compose stop bot`.
+
+- **One copy only** (T04). The engine holds the MySQL lock `GET_LOCK('<database>:paperbot-live')` on its
+  connection. A second copy gets no lock, writes a `second_copy` event and exits with code 1. MySQL releases the
+  lock when the process or its connection dies.
+- **One pass a second.** Commands; the order book every 2 s; 1-minute candles every 10 s (closed ones are saved in
+  `candles`); exchange metadata every 60 s; a trading step with every new order book; funding after each full
+  hour; an equity point once a minute at the best bid; the state row with the heartbeat.
+- **One transaction per pass.** After any error in a pass everything it wrote is rolled back, the state is read
+  again from the database and the pass is over (T03): the engine never goes on with what its memory says. An
+  `engine_error` event says what happened, once per distinct error. An exchange error inside a pass counts as an
+  exchange failure (T07); for example, when fresh 1-minute candles cannot be read before a take-profit, nothing
+  closes and the next order book tries again.
+- **MySQL goes away** (restart, network): the engine tries to connect again with pauses of 1, 2, 4 … up to 30 s,
+  takes the lock again and reads the state. MySQL itself drops whatever was not committed, so nothing is written
+  twice.
+- **Catching up** (T05). `engine_state.processed_until` is the last moment market data was handled. When fresh
+  data comes more than 2 minutes after it (a restart, a long exchange failure), the engine first goes through the
+  1-minute candles since then, in time order with the funding rates:
+  - a grid order whose price a candle's low went below fills at its own price, at the candle's close time
+    (`trigger` `candle_1m`); not in the candle of the minute the cycle started;
+  - funding is paid for every hour with a position, at `candle_close`;
+  - a stop-loss or liquidation price reached meanwhile stays reached: the position is sold through the current
+    order book, at the current price, not at that price;
+  - no take-profit after the fact: it is checked only at the current price.
+
+  A `caught_up` decision names the time without data, the fills and the payments.
+- **Longer than the 1-minute history** (T06): the exchange keeps the last 5000 1-minute candles. If they do not
+  reach back to `processed_until` and a position is open, the engine stops (`hold_reason` `downtime`, a decision
+  and an event) and does nothing until a person sends Resume: no fills, no funding, `processed_until` stays. After
+  Resume (`gap_accepted` until the catch-up is done, so a restart does not ask again) it catches up with the
+  candles there are, pays funding for every hour (1-hour candles give the prices) and names the time without
+  1-minute data in the journal. An emergency stop in that state also catches up, then sells. Without a position
+  there is nothing to decide and the engine goes on.
+- **Commands** (T18): read every second, oldest first. Each is handled once, in the same transaction as what it
+  does: `status` `done` or `refused`, `result` in words, `handled_at`.
+  - `pause`: no new cycle; the current one runs to its end. A pause stays a pause after a restart.
+  - `resume`: lifts a pause and a hold (stop-loss, liquidation, 30% drawdown, emergency stop, downtime). After the
+    30% hold, drawdown alerts count from equity at that moment (`drawdown_base`). Refused while an emergency stop
+    is still selling. A cycle still starts only when the usual checks pass (T10, T13, T21, fresh data).
+  - `emergency_stop` (T14): grid orders cancelled at once (`status_reason` `emergency stop`), new cycles
+    forbidden (`hold_reason` `emergency_stop`), the position sold at market with the next order book. If the
+    exchange is down or the book too thin, every next order book tries again (`close_pending` 1). Pressing again:
+    "already stopped: nothing changed".
 
 ## Settings
 
@@ -314,20 +370,23 @@ Until then the admin panel shows the command as requested, not as done (T18).
 
 | Column | Meaning |
 |---|---|
-| `status` | `running`, `paused` or `stopped`. The admin panel shows `offline` itself when `heartbeat_at` is old. |
+| `status` | `running`, `paused` or `stopped` (a clean stop; a paused engine stays `paused`). The admin panel shows `offline` itself when `heartbeat_at` is old. |
 | `hold_reason`, `hold_message` | Why no new cycle starts, as a code and in words, until a person allows it. |
-| `heartbeat_at` | Updated every 5 s. Older than 30 s: the admin panel shows `offline` and warns (T17). |
+| `heartbeat_at` | Updated every pass, about every second (at least every 5 s). Older than 30 s: the admin panel shows `offline` and warns (T17). |
 | `book_at`, `candles_at` | When the newest order book and candles arrived. |
 | `exchange_ok` | 0 while market data is failing. |
 | `equity_peak` | Highest equity so far: drawdown is measured from it. |
 | `drawdown_base` | After a person lifts the 30% block, drawdown alerts count from equity at that moment. |
 | `drawdown_alerted` | The highest drawdown alert already sent. |
 | `max_drawdown` | The account's largest drawdown so far (see "Drawdown"). |
-| `close_pending` | 1 when an emergency stop could not close the position yet and keeps trying. |
+| `close_pending` | 1 while a sale that must happen (emergency stop, stop-loss, liquidation) has not been possible yet; the engine keeps trying. |
+| `closing_reason`, `closing_price` | That sale: `emergency_stop`, `stop_loss` or `liquidation`, and the price that was reached (none for an emergency stop). Kept over a restart. |
+| `processed_until` | Live: the last moment market data was handled. A restart or exchange failure longer than 2 minutes after it is caught up first (see "Live engine"). |
 
 ### `candles` — written by the engine
 
-1-minute candles in live mode, 15-minute candles in Replay. Unique per account, interval and `open_time`.
+1-minute candles in live mode (and a 1-hour candle where a funding price after a long downtime needed one), 15-minute
+candles in Replay. Unique per account, interval and `open_time`.
 `open`, `high`, `low`, `close`, `volume` as the exchange sent them.
 
 ### `cycles` — written by the engine
@@ -393,7 +452,8 @@ The journal: every decision with its reason in words, including refusals
 ### `events` — written by the engine, marked by the admin panel
 
 Things the owner should hear about. The admin panel turns live-account events into notifications and sets
-`notified_at`; Replay events are never sent.
+`notified_at`; Replay events are never sent. The live engine also writes `downtime` (T06), `engine_error`
+(a pass was rolled back) and `second_copy` (T04).
 
 ### `equity_points` — written by the engine
 
