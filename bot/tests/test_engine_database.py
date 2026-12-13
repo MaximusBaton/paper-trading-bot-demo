@@ -1,5 +1,6 @@
 """The live engine on the MySQL test database: one copy only (T04), and MySQL going away (g)."""
 
+import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from decimal import Decimal
@@ -52,7 +53,13 @@ def test_t04_62_mysql_lets_only_one_engine_hold_the_live_account(clean_live: Non
 
     # The lock goes with the first engine's connection: a new copy may start then.
     first.connection.close()
-    assert second.lock(LOCK_NAME)
+    # MySQL notices the closed connection a moment later.
+    for _ in range(50):
+        if second.lock(LOCK_NAME):
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("the lock was not released after the first engine's connection closed")
     second.connection.close()
 
 
@@ -77,8 +84,8 @@ def test_t18_a_command_added_by_the_admin_panel_is_handled_on_mysql(clean_live: 
     with admin_db.cursor() as cursor:
         cursor.execute("DELETE FROM bot_commands")
         cursor.execute(
-            "INSERT INTO bot_commands (command, source, requested_by, status, requested_at) "
-            "VALUES ('pause', 'admin', 'admin@example.com', 'requested', UTC_TIMESTAMP(3))"
+            "INSERT INTO bot_commands (command, requested_by, status, requested_at) "
+            "VALUES ('pause', 'admin@example.com', 'requested', UTC_TIMESTAMP(3))"
         )
     admin_db.commit()
     store = DbStore(connect())

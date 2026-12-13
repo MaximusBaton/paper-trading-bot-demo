@@ -250,8 +250,7 @@ def test_58_replay_ignores_commands_and_writes_mysql_rows_exactly_as_in_memory(
 ) -> None:
     with admin_db.cursor() as cursor:
         cursor.execute(
-            "INSERT INTO bot_commands (command, source, requested_by, requested_at) "
-            "VALUES ('emergency_stop', 'admin', 'test', NOW(3))"
+            "INSERT INTO bot_commands (command, requested_by, requested_at) VALUES ('emergency_stop', 'test', NOW(3))"
         )
         command_id = cursor.lastrowid
     admin_db.commit()

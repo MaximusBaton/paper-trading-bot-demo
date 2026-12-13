@@ -175,7 +175,7 @@ class Bot:
         self.engine.start()
 
     def command(self, name: str) -> int:
-        row = {"command": name, "source": "admin", "requested_by": "admin@example.com", "status": "requested"}
+        row = {"command": name, "requested_by": "admin@example.com", "status": "requested"}
         command_id = self.store.insert("bot_commands", row | {"requested_at": self.clock.now()})
         self.store.commit()
         return command_id
