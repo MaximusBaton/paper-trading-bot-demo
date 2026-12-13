@@ -1,0 +1,91 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\Dashboard;
+use App\Filament\Widgets\AccountStatus;
+use App\Filament\Widgets\EquityChart;
+use App\Filament\Widgets\NowStats;
+use App\Filament\Widgets\PriceChart;
+use App\Filament\Widgets\ResultStats;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\LoadsEngineRows;
+use Tests\TestCase;
+
+/**
+ * Who may open the admin panel, and the overview of each account.
+ */
+class AdminPanelTest extends TestCase
+{
+    use LoadsEngineRows;
+    use RefreshDatabase;
+
+    public function test_a_guest_is_sent_to_the_login_page(): void
+    {
+        $this->get('/')->assertRedirect('/admin');
+        $this->get('/admin')->assertRedirect('/admin/login');
+    }
+
+    public function test_a_user_who_is_not_an_admin_cannot_open_the_panel(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/admin')->assertForbidden();
+    }
+
+    public function test_the_seeded_admin_opens_the_overview_with_the_paper_trading_notice(): void
+    {
+        $this->seed();
+        $admin = User::query()->where('email', 'admin@example.com')->firstOrFail();
+
+        $this->actingAs($admin)->get('/admin')
+            ->assertOk()
+            ->assertSee('PAPER TRADING — no real orders')
+            ->assertSee('Overview');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function accounts(): array
+    {
+        return ['live' => ['live'], 'replay' => ['replay'], 'stress' => ['stress']];
+    }
+
+    #[DataProvider('accounts')]
+    public function test_every_part_of_the_overview_shows_each_account(string $account): void
+    {
+        $this->loadEngineRows();
+        $this->actingAs(User::factory()->admin()->create());
+        $filters = ['pageFilters' => ['account' => $account]];
+
+        Livewire::test(AccountStatus::class, $filters)->assertOk();
+        Livewire::test(NowStats::class, $filters)->assertOk()->assertSee('Equity, USDC');
+        Livewire::test(ResultStats::class, $filters)->assertOk()
+            ->assertSee('Closed result, USDC')
+            ->assertSee('Largest drawdown')
+            ->assertSee('Open result, USDC')
+            ->assertSee('Longest cycle')
+            ->assertDontSee('win rate');
+        Livewire::test(PriceChart::class, $filters)->assertOk();
+        Livewire::test(EquityChart::class, $filters)->assertOk();
+    }
+
+    public function test_the_stress_account_is_marked_as_invented(): void
+    {
+        $this->loadEngineRows();
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(AccountStatus::class, ['pageFilters' => ['account' => 'stress']])
+            ->assertSee('invented prices, not market data');
+    }
+
+    public function test_the_commands_are_offered_only_for_the_live_account(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(Dashboard::class)
+            ->assertActionVisible('emergency_stop')
+            ->set('filters.account', 'replay')
+            ->assertActionHidden('emergency_stop');
+    }
+}

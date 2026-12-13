@@ -1,0 +1,84 @@
+/* Plain CSS, no build step: the panel's own colors come from AdminPanelProvider::COLORS. */
+.dark {
+    --color-white: #E8EBF7;
+}
+
+.dark .fi-body {
+    color: #E8EBF7;
+}
+
+.pt-banner {
+    background: #A99BFF;
+    color: #121830;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-align: center;
+    padding: 0.35rem 1rem;
+    font-size: 0.8rem;
+}
+
+.pt-card {
+    background: #1B2342;
+    border: 1px solid #323E66;
+    border-radius: 0.75rem;
+    padding: 1rem 1.25rem;
+}
+
+.pt-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2rem;
+    align-items: baseline;
+}
+
+.pt-muted {
+    color: #9DA8CB;
+}
+
+.pt-strong {
+    color: #E8EBF7;
+    font-weight: 600;
+}
+
+.pt-big {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #E8EBF7;
+}
+
+.pt-badge {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 0.1rem 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border: 1px solid currentColor;
+}
+
+.pt-ok { color: #4CC38A; }
+.pt-bad { color: #FF7676; }
+.pt-warn { color: #F2B84B; }
+.pt-accent { color: #A99BFF; }
+
+.pt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.pt-table th,
+.pt-table td {
+    border-bottom: 1px solid #323E66;
+    padding: 0.4rem 0.5rem;
+    text-align: right;
+}
+
+.pt-table th:first-child,
+.pt-table td:first-child {
+    text-align: left;
+}
+
+.pt-table th {
+    color: #9DA8CB;
+    font-weight: 500;
+}

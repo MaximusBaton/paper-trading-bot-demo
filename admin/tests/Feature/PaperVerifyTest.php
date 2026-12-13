@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\LoadsEngineRows;
 use Tests\TestCase;
 
 /**
@@ -15,17 +16,13 @@ use Tests\TestCase;
  */
 class PaperVerifyTest extends TestCase
 {
+    use LoadsEngineRows;
     use RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $fixture = json_decode((string) file_get_contents(__DIR__.'/../Fixtures/verify.json'), true);
-        foreach ($fixture as $table => $rows) {
-            foreach ($rows as $row) {
-                DB::table($table)->insert($row);
-            }
-        }
+        $this->loadEngineRows();
     }
 
     public function test_the_engine_rows_pass_on_every_account(): void
