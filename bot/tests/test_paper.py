@@ -9,7 +9,7 @@ from paperbot.paper import MarketFill, Refused
 from tests.common import NOW
 
 
-def d(value: str) -> Decimal:
+def d(value: str | int) -> Decimal:
     return Decimal(value)
 
 
