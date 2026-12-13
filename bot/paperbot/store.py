@@ -26,7 +26,7 @@ ACCOUNT_TABLES = (
     "candles",
     "engine_state",
 )
-# JSON columns by table: the same name may be plain text elsewhere (bot_commands.source is "admin" or "telegram").
+# JSON columns by table: the same name may be plain text in another table.
 JSON_COLUMNS = {"cycles": {"params", "rules"}, "fills": {"source"}, "decisions": {"details"}, "events": {"data"}}
 MAX_DECIMALS = 18
 

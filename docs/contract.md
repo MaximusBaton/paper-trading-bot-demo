@@ -30,7 +30,7 @@ Each has a test with its code in the test's name.
 | T12 | The whole grid has filled and the price keeps falling | No new orders; "grid exhausted", an alert, the loss and funding paid are shown |
 | T13 | Settings riskier than allowed: grid above 1x of capital, or liquidation inside the grid | No cycle; the reason with numbers. The limit changes only in the settings |
 | T14 | Emergency stop | Grid orders cancelled, position closed at market, no new cycles; survives a restart; pressing again is harmless |
-| T15 | A stranger sends the bot a command | Ignored and logged |
+| T15 | — | Dropped: the Telegram bot only sends notifications and reads nothing, so a stranger has nothing to send it. The bot is controlled only in the admin panel |
 | T16 | Telegram or the admin panel is down | Trading goes on; notifications wait in the queue |
 | T17 | The engine crashed or hangs | The admin panel notices the old heartbeat, shows `offline` and warns |
 | T18 | A command is sent but not handled yet | Shown as requested, not as done; each command runs once |
@@ -355,15 +355,16 @@ liquidation trigger of a live sale (the price may have been reached by a 1-minut
 | `start_capital` | Capital at the start, USDC (paper). |
 | `is_fictional` | 1 for `stress`: its prices are invented. |
 
-### `bot_commands` — added by the admin panel and Telegram, handled by the engine
+### `bot_commands` — added by the admin panel, handled by the engine
 
-Only for the live account. The engine reads new commands every second and handles each one once.
+Only for the live account, and only from the admin panel (Pause, Resume, Emergency stop, each with a confirmation).
+Only users with `users.is_admin` = 1 can open the admin panel. The engine reads new commands every second and handles each one once.
 Until then the admin panel shows the command as requested, not as done (T18).
 
 | Column | Meaning |
 |---|---|
 | `command` | `pause`, `resume` or `emergency_stop`. |
-| `source`, `requested_by` | `admin` or `telegram`, and who: the admin's email or the Telegram chat. |
+| `requested_by` | The admin's email. |
 | `status` | `requested` → `done` or `refused`. Only the engine changes it. |
 | `result` | What the engine did, in words. |
 | `requested_at`, `handled_at` | When. |
@@ -464,6 +465,29 @@ Equity and drawdown over time, for the chart: once a minute live, at the close o
 `price` is the price the open position was valued at (in Replay the candle close, live the best bid); `equity` = cash + position
 size × `price` − position cost; `drawdown` = (highest equity so far, start capital included − equity) ÷ that
 highest equity, truncated to 18 decimals.
+
+### `telegram_messages` — written by the admin panel
+
+Every notification and its delivery. The engine never reads or writes it and knows nothing about Telegram, so
+trading goes on when Telegram or the admin panel is down (T16).
+
+| Column | Meaning |
+|---|---|
+| `event_id` | The event it came from; empty for the admin panel's own messages. |
+| `kind` | The event type, or `engine_offline`, `engine_back`, `data_stale`, `data_fresh`, `daily_report`. |
+| `text` | The message, HTML for Telegram. |
+| `driver` | `log` (only written to the log and shown on the Notifications page) or `bot` (sent to `TELEGRAM_CHAT_ID`). |
+| `status`, `error` | `queued` → `sent`; `retrying` while Telegram does not answer (tried again for 24 hours); `failed` when Telegram refuses the message or the bot settings are missing. |
+| `created_at`, `sent_at` | When. |
+
+Scheduled in `admin/routes/console.php`, run by the `scheduler` container, sent by the `queue` container:
+
+- `notifications:send`, every 5 s: every live event with an empty `notified_at` becomes one message; the event is
+  marked in the same transaction. Events written while the admin panel was down are sent when it is back.
+- `engine:watch`, every 10 s: one message when the live heartbeat is older than 30 s (T17) and one when it is back;
+  one when the exchange answers but the order book or candles are older than 60 s, and one when they are fresh again.
+- `report:daily`, 00:05 UTC: the past UTC day and the totals of the live account. The closed result is always
+  given with the largest drawdown and the longest cycle.
 
 ### `verification_runs` — written by the admin panel
 

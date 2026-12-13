@@ -46,12 +46,6 @@ services:
     <<: *php
     command: php artisan schedule:work
 
-  # Long polling for a real Telegram bot: docker compose --profile telegram up -d
-  telegram:
-    <<: *php
-    command: php artisan telegram:poll
-    profiles: [telegram]
-
   # The trading engine. It gets only its own MySQL user, never the admin panel's.
   bot:
     <<: *engine
