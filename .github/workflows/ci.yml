@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Everything runs in the same images and MySQL 8.4 as in development (docker-compose.yml).
+# No step needs a key or the network of an exchange: Replay uses the saved candles in bot/data.
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare .env
+        run: |
+          cp .env.example .env
+          echo "UID=$(id -u)" >> .env
+          echo "GID=$(id -g)" >> .env
+
+      - name: Build the images
+        run: docker compose build app bot
+
+      - name: Start MySQL
+        run: docker compose up -d --wait db
+
+      - name: Install the admin panel's dependencies
+        run: |
+          docker compose run --rm app composer install --no-interaction --no-progress
+          docker compose run --rm app php artisan key:generate
+
+      # Admin panel
+
+      - name: "Admin panel: PHPUnit"
+        run: docker compose run --rm app php artisan test
+
+      - name: "Admin panel: Larastan, level 7, no baseline"
+        run: docker compose run --rm app vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: "Admin panel: Pint"
+        run: docker compose run --rm app vendor/bin/pint --test
+
+      - name: "Admin panel: composer audit"
+        run: docker compose run --rm app composer audit
+
+      # Engine
+
+      - name: "Engine: test database from the admin panel's migrations"
+        run: docker compose run --rm -e DB_DATABASE=paper_trading_test app php artisan migrate:fresh --force
+
+      - name: "Engine: pytest"
+        run: docker compose run --rm bot-tests pytest
+
+      - name: "Engine: mypy --strict"
+        run: docker compose run --rm bot-tests mypy
+
+      - name: "Engine: ruff"
+        run: |
+          docker compose run --rm bot-tests ruff check .
+          docker compose run --rm bot-tests ruff format --check .
+
+      - name: "Engine: known vulnerabilities in dependencies"
+        run: docker compose run --rm bot-tests pip-audit
+
+      # Together: the engine trades, the admin panel calculates every trade again
+
+      - name: Database
+        run: docker compose run --rm app php artisan migrate --force
+
+      - name: Replay, then paper:verify
+        run: |
+          docker compose run --rm bot replay | tee replay-1.txt
+          docker compose run --rm app php artisan paper:verify replay
+
+      - name: Replay again gives the same result
+        run: |
+          docker compose run --rm bot replay | tee replay-2.txt
+          diff <(sed 's/, in [0-9.]* s\././' replay-1.txt) <(sed 's/, in [0-9.]* s\././' replay-2.txt)
+          docker compose run --rm app php artisan paper:verify replay
+
+      - name: Stress run, then paper:verify
+        run: |
+          docker compose run --rm bot replay stress
+          docker compose run --rm app php artisan paper:verify stress
