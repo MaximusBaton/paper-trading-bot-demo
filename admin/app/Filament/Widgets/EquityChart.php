@@ -80,7 +80,7 @@ class EquityChart extends ChartWidget
 
         return RawJs::make(<<<JS
             {
-                animation: false,
+                animation: { duration: 0 },
                 interaction: { mode: 'index', intersect: false },
                 plugins: { legend: { labels: { color: '{$c['text']}', boxHeight: 2 } } },
                 scales: {

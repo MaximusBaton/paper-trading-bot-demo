@@ -138,7 +138,7 @@ class PriceChart extends ChartWidget
 
         return RawJs::make(<<<JS
             {
-                animation: false,
+                animation: { duration: 0 },
                 interaction: { mode: 'nearest', intersect: false },
                 plugins: {
                     legend: {

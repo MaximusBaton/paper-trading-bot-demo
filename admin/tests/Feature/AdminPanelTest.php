@@ -88,4 +88,15 @@ class AdminPanelTest extends TestCase
             ->set('filters.account', 'replay')
             ->assertActionHidden('emergency_stop');
     }
+
+    public function test_the_charts_do_not_switch_animation_off_with_false(): void
+    {
+        // Filament's chart script sets options.animation.duration: with `animation: false` it throws in the browser
+        // and the chart never draws, while the page still renders. Found on the screenshot run.
+        foreach ([PriceChart::class, EquityChart::class] as $chart) {
+            $options = (string) (new \ReflectionMethod($chart, 'getOptions'))->invoke(new $chart);
+            $this->assertStringNotContainsString('animation: false', $options);
+            $this->assertStringContainsString('animation: { duration: 0 }', $options);
+        }
+    }
 }
