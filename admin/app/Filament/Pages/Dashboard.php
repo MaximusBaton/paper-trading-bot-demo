@@ -2,9 +2,8 @@
 
 namespace App\Filament\Pages;
 
-use App\Models\Account;
+use App\Filament\Labels;
 use App\Models\User;
-use App\Trading\AccountView;
 use App\Trading\Commands;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -30,14 +29,7 @@ class Dashboard extends BaseDashboard
         return $schema->components([
             Select::make('account')
                 ->label('Account')
-                ->options(fn (): array => Account::query()
-                    ->whereIn('code', AccountView::ACCOUNTS)
-                    ->orderByRaw("FIELD(code, 'live', 'replay', 'stress')")
-                    ->get()
-                    ->mapWithKeys(fn (Account $account): array => [
-                        $account->code => $account->is_fictional ? $account->name.' (invented prices)' : $account->name,
-                    ])
-                    ->all())
+                ->options(fn (): array => Labels::accounts())
                 ->default('live')
                 ->selectablePlaceholder(false),
         ]);

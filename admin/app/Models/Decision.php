@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * The journal: every decision of the engine with its reason. Written by the engine.
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $action
  * @property string $reason
  * @property array<string, mixed>|null $details
+ * @property-read Cycle|null $cycle
  */
 class Decision extends Model
 {
@@ -35,5 +37,13 @@ class Decision extends Model
             'decided_at' => 'immutable_datetime',
             'details' => 'array',
         ];
+    }
+
+    /**
+     * @return BelongsTo<Cycle, $this>
+     */
+    public function cycle(): BelongsTo
+    {
+        return $this->belongsTo(Cycle::class);
     }
 }
