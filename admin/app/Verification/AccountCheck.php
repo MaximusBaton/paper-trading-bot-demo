@@ -74,6 +74,10 @@ final class AccountCheck
             $this->checkCycle($cycle);
         }
         $this->checkEquityPoints();
+        if ($this->candles !== [] && $this->candles[0]->interval === '15m') {
+            $this->walkReplayCandles();
+        }
+        $this->checkMissingFunding();
     }
 
     // Loading
@@ -628,6 +632,233 @@ final class AccountCheck
             if ($this->candles !== []) {
                 $candle = $this->candlesByCloseTime[$point->at] ?? null;
                 $this->same($name, 'price (candle close)', $point->price, $candle->close ?? '');
+            }
+        }
+    }
+
+    // What is missing (Replay)
+
+    /**
+     * Walks the candles the way Replay does (open, then low, then high) and looks for what did not happen
+     * but should have: a cycle that could start, a grid order the low went through, a stop, liquidation or
+     * take-profit the price reached. On the way it calculates each cycle's largest open loss and the
+     * account's largest drawdown (docs/contract.md, "Drawdown").
+     */
+    private function walkReplayCandles(): void
+    {
+        $cycles = array_values($this->cycles);
+        $ledger = $this->rows('ledger_entries');
+        $refusals = array_values(DB::table('decisions')->where('account', $this->account)
+            ->where('action', 'cycle_not_started')->orderBy('decided_at')->pluck('decided_at')
+            ->map(fn (mixed $time): string => (string) $time)->all());
+        $cash = $this->startCapital;
+        $peak = $this->startCapital;
+        $worst = new Number(0);
+        $largestLoss = [];
+        $hold = false;
+        $params = null;
+        $next = 0;
+        $current = null;
+        $lastStart = null;
+        $l = 0;
+
+        foreach ($this->candles as $candle) {
+            $at = "the candle at {$candle->open_time} UTC";
+            // Open: the cycle that closed in an earlier candle is over; a new one starts at the open, if it may.
+            if ($current !== null && $this->positions[$current->id]->closedAt !== null
+                && $this->positions[$current->id]->closedAt < $candle->open_time) {
+                $current = null;
+            }
+            $started = false;
+            if ($current === null) {
+                $cycle = $cycles[$next] ?? null;
+                if ($cycle !== null && $cycle->started_at === $candle->open_time) {
+                    if ($hold) {
+                        $this->problem("cycle {$cycle->number}: started at {$at} while waiting for a person");
+                    }
+                    $current = $cycle;
+                    $params = $cycle->params;
+                    $lastStart = $candle->open_time;
+                    $started = true;
+                    $next++;
+                } elseif (! $hold && ! $this->refusedSince($refusals, $lastStart, $candle->open_time)) {
+                    $this->problem("{$at}: no cycle was open and none started, and no reason was written");
+                }
+            }
+
+            // The cash up to this candle's close; before the sale, if the cycle was sold in this candle.
+            $cashBeforeSale = null;
+            while ($l < count($ledger) && $ledger[$l]->occurred_at <= $candle->close_time) {
+                if ($cashBeforeSale === null && $this->isSale($ledger[$l])) {
+                    $cashBeforeSale = $cash;
+                }
+                $cash = $this->number($ledger[$l++]->balance_after);
+            }
+
+            $size = new Number(0);
+            $cost = new Number(0);
+            $closedHere = false;
+            if ($current !== null) {
+                [$size, $cost, $held, $closedHere] = $this->replayCandle($current, $candle, $started, $cashBeforeSale ?? $cash, $at);
+                $loss = $cost - $size * $held;
+                $largestLoss[$current->id] = max($largestLoss[$current->id] ?? new Number(0), $loss);
+                // Drawdown at that price, against the highest equity before this candle.
+                $heldEquity = ($cashBeforeSale ?? $cash) + $size * $held - $cost;
+                $worst = max($worst, ($peak - $heldEquity)->div($peak, 18));
+                if ($closedHere) {
+                    $hold = $hold || in_array($current->close_reason, ['stop_loss', 'liquidation'], true);
+                    $size = new Number(0);
+                    $cost = new Number(0);
+                }
+            }
+            // Close: the equity point; only then may the highest equity rise.
+            $equity = $cash + $size * $this->number($candle->close) - $cost;
+            $worst = max($worst, ($peak - $equity)->div($peak, 18));
+            $peak = max($peak, $equity);
+            if ($params !== null && $worst >= $this->number($params['drawdown_block'])) {
+                $hold = true;
+            }
+        }
+        if ($next < count($cycles)) {
+            $this->problem("cycle {$cycles[$next]->number}: does not start at the open of a stored candle");
+        }
+
+        foreach ($this->cycles as $cycle) {
+            $this->same("cycle {$cycle->number}", 'largest open loss', $cycle->max_drawdown, $largestLoss[$cycle->id] ?? new Number(0));
+        }
+        $stored = DB::table('engine_state')->where('account', $this->account)->value('max_drawdown');
+        $this->same('the account', 'largest drawdown', $stored ?? 'missing', $worst);
+    }
+
+    /**
+     * One candle of an open cycle. Returns the position after the low, the lowest price it was held at
+     * (the low, or the price a stop or liquidation sold at) and whether the cycle closed in this candle.
+     *
+     * @return array{Number, Number, Number, bool}
+     */
+    private function replayCandle(stdClass $cycle, stdClass $candle, bool $started, Number $cash, string $at): array
+    {
+        $name = "cycle {$cycle->number}";
+        $low = $this->number($candle->low);
+        $filledHere = false;
+        $size = new Number(0);
+        $cost = new Number(0);
+        $sale = null;
+        $fillOf = [];
+        foreach ($this->fills as $fill) {
+            if ($fill->cycle_id !== $cycle->id) {
+                continue;
+            }
+            $fillOf[$fill->order_id] = $fill;
+            if ($fill->side === 'sell') {
+                $sale = $fill;
+            } elseif ($fill->filled_at <= $candle->close_time) {
+                $size += $this->number($fill->size);
+                $cost += $this->number($fill->notional);
+                $filledHere = $filledHere || ($fill->level !== 0 && $fill->filled_at === $candle->close_time);
+            }
+        }
+        // Low: every grid order the low went below fills in this candle.
+        foreach ($this->orders[$cycle->id] as $order) {
+            $fill = $fillOf[$order->id] ?? null;
+            $filledBefore = $fill !== null && $fill->filled_at < $candle->close_time;
+            $filledNow = $fill !== null && $fill->filled_at === $candle->close_time;
+            if ($order->type === 'limit' && ! $filledBefore && ! $filledNow && $low < $this->number($order->price)) {
+                $this->problem("{$name}, grid order ".($order->level + 1).": {$at} went below its price "
+                    .$this->show($order->price).', but it did not fill');
+            }
+        }
+        $closedHere = $sale !== null && $sale->filled_at === $candle->close_time;
+        $reason = $closedHere ? $cycle->close_reason : null;
+        $position = new Position;
+        $position->size = $size;
+        $position->cost = $cost;
+
+        // Then a stop or liquidation the low reached, the higher price first.
+        $triggers = [];
+        $stop = $this->stopPrice($cycle);
+        $liquidation = $this->liquidationPrice($position, $cash, $cycle);
+        foreach (['stop_loss' => $stop, 'liquidation' => $liquidation] as $purpose => $price) {
+            if ($price !== null && $low <= $price) {
+                $triggers[$purpose] = $price;
+            }
+        }
+        if ($triggers !== []) {
+            $first = array_search(max($triggers), $triggers, true);
+            if ($reason !== $first) {
+                $words = $first === 'stop_loss' ? 'the stop-loss' : 'the liquidation price';
+                $this->problem("{$name}: {$at} reached {$words} ".$this->show(max($triggers))
+                    .', but the cycle was not closed by it');
+            }
+        }
+        $forced = $closedHere && in_array($reason, ['stop_loss', 'liquidation'], true);
+        $held = $forced ? $this->number($sale->price) : $low;
+
+        // High: take-profit, but not in a candle where the cycle started or a grid order filled.
+        if (! $forced && $size > 0) {
+            $takeProfit = $this->takeProfitPrice($position, $cycle);
+            $reached = $this->number($candle->high) * (1 - $this->number($cycle->params['replay_slippage'])) >= $takeProfit;
+            if ($reached && ! $started && ! $filledHere && $reason !== 'take_profit') {
+                $this->problem("{$name}: {$at} reached take-profit {$this->show($takeProfit)}, but the cycle was not closed");
+            }
+            if ($reason === 'take_profit' && ($started || $filledHere)) {
+                $this->problem("{$name}: closed by take-profit in {$at}, where it started or a grid order filled");
+            }
+        }
+
+        return [$size, $cost, $held, $closedHere];
+    }
+
+    /** @param list<string> $refusals */
+    private function refusedSince(array $refusals, ?string $lastStart, string $time): bool
+    {
+        foreach ($refusals as $refusal) {
+            if (($lastStart === null || $refusal > $lastStart) && $refusal <= $time) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isSale(stdClass $entry): bool
+    {
+        [$kind, $id] = $this->reference($entry->reference);
+
+        return $kind === 'fill' && ($this->fills[$id]->side ?? null) === 'sell';
+    }
+
+    // What is missing (all accounts)
+
+    /**
+     * Every full hour with an open position has a funding payment for that cycle. The data ends at the last
+     * candle's close (Replay) or the last heartbeat (live); the last 15 minutes before that are not required yet.
+     */
+    private function checkMissingFunding(): void
+    {
+        $end = $this->candles !== [] && $this->candles[0]->interval === '15m'
+            ? end($this->candles)->close_time
+            : DB::table('engine_state')->where('account', $this->account)->value('heartbeat_at');
+        if (! is_string($end)) {
+            return;
+        }
+        $limit = CarbonImmutable::parse($end, 'UTC')->subMinutes(15);
+        $paid = [];
+        foreach ($this->payments as $payment) {
+            $paid[$payment->cycle_id.' '.substr($payment->funding_time, 0, 13)] = true;
+        }
+        foreach ($this->cycles as $cycle) {
+            $closedAt = $this->positions[$cycle->id]->closedAt;
+            $hour = CarbonImmutable::parse($cycle->started_at, 'UTC')->ceilHour();
+            for (; $hour <= $limit; $hour = $hour->addHour()) {
+                $time = $hour->format('Y-m-d H:i:s.v');
+                if ($closedAt !== null && $closedAt <= $time) {
+                    break;
+                }
+                if (! isset($paid[$cycle->id.' '.substr($time, 0, 13)])) {
+                    $this->problem("cycle {$cycle->number}: no funding payment for the hour {$hour->format('Y-m-d H:i')} UTC, "
+                        .'although the position was open');
+                }
             }
         }
     }

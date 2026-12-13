@@ -272,6 +272,17 @@ It walks the ledger in order, because every fill and funding payment moves the c
   order statuses, when the grid was exhausted.
 - **Equity points:** cash + position × price − cost at that moment, and the drawdown from the highest equity.
 
+It also looks for what should have happened but did not:
+
+- **Replay** (it walks the candles as Replay does: open, low, high): a candle with no open cycle where none started
+  and the journal has no reason (`cycle_not_started`) and no person is awaited (after a stop-loss, a liquidation or
+  the 30% drawdown); a grid order the low went below that did not fill; a stop-loss or liquidation price the low
+  reached that did not close the cycle; a take-profit the high reached that did not close it. On the way it
+  calculates each cycle's `max_drawdown` and the account's `engine_state.max_drawdown` (see "Drawdown").
+- **Every account:** each full hour with an open position has a funding payment for that cycle, also when the cycle
+  closed before the payment was booked. The data ends at the last candle's close (Replay) or the last heartbeat
+  (live); an hour that started less than 15 minutes before that end is not required yet.
+
 What it cannot calculate again: the oracle price and the funding rate (they are stored as the exchange gave them);
 the liquidation trigger of a live sale (the price may have been reached by a 1-minute candle between order books).
 

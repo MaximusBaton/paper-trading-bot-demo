@@ -28,7 +28,17 @@ from paperbot.strategy import Market
 from paperbot.trader import Trader
 from tests.common import HYPE
 
-TABLES = ("candles", "cycles", "orders", "fills", "funding_payments", "ledger_entries", "equity_points")
+TABLES = (
+    "candles",
+    "cycles",
+    "orders",
+    "fills",
+    "funding_payments",
+    "ledger_entries",
+    "equity_points",
+    "decisions",
+    "engine_state",
+)
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 STEP = timedelta(minutes=15)
 PARAMS = StrategyParams()

@@ -2407,5 +2407,371 @@
    "drawdown": "0.000000000000000000",
    "id": 15
   }
+ ],
+ "decisions": [
+  {
+   "account": "replay",
+   "cycle_id": 1,
+   "decided_at": "2026-12-01 00:00:00.000",
+   "action": "start_cycle",
+   "reason": "cycle started: grid of 9,994.32 USDC in 12 orders from 100.05000000 down to 65.032, first order 184.09 USDC at market",
+   "details": "{\"grid_size\": \"10000.00000000\", \"entry_price\": \"100.05000000\"}",
+   "id": 1
+  },
+  {
+   "account": "replay",
+   "cycle_id": 1,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 2 of 12 filled at 99.294: the candle low 97 went below the order price. Average price 99.6284, take-profit 100.2262",
+   "details": null,
+   "id": 2
+  },
+  {
+   "account": "replay",
+   "cycle_id": 1,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 3 of 12 filled at 97.760: the candle low 97 went below the order price. Average price 98.8547, take-profit 99.4478",
+   "details": null,
+   "id": 3
+  },
+  {
+   "account": "replay",
+   "cycle_id": 1,
+   "decided_at": "2026-12-01 00:59:59.999",
+   "action": "take_profit",
+   "reason": "take-profit: the candle high 99.9 minus 0.05% slippage reached 99.44784379; 7.10 HYPE sold at the take-profit price",
+   "details": "{\"fee\": \"0.317735860909050\", \"result\": \"3.730667176090950000\"}",
+   "id": 4
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:00:00.000",
+   "action": "start_cycle",
+   "reason": "cycle started: grid of 9,999.21 USDC in 12 orders from 99.54975000 down to 64.707, first order 184.17 USDC at market",
+   "details": "{\"grid_size\": \"10003.73066717\", \"entry_price\": \"99.54975000\"}",
+   "id": 5
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 2 of 12 filled at 98.798: the candle low 80 went below the order price. Average price 99.1307, take-profit 99.7255",
+   "details": null,
+   "id": 6
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 3 of 12 filled at 97.271: the candle low 80 went below the order price. Average price 98.3597, take-profit 98.9499",
+   "details": null,
+   "id": 7
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 4 of 12 filled at 95.191: the candle low 80 went below the order price. Average price 97.2629, take-profit 97.8464",
+   "details": null,
+   "id": 8
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 5 of 12 filled at 92.644: the candle low 80 went below the order price. Average price 95.8403, take-profit 96.4154",
+   "details": null,
+   "id": 9
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 6 of 12 filled at 89.681: the candle low 80 went below the order price. Average price 94.0889, take-profit 94.6534",
+   "details": null,
+   "id": 10
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 7 of 12 filled at 86.339: the candle low 80 went below the order price. Average price 91.9975, take-profit 92.5494",
+   "details": null,
+   "id": 11
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 8 of 12 filled at 82.643: the candle low 80 went below the order price. Average price 89.5603, take-profit 90.0977",
+   "details": null,
+   "id": 12
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:59:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 9 of 12 filled at 78.617: the candle low 54 went below the order price. Average price 86.7681, take-profit 87.2887",
+   "details": null,
+   "id": 13
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:59:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 10 of 12 filled at 74.276: the candle low 54 went below the order price. Average price 83.6153, take-profit 84.1170",
+   "details": null,
+   "id": 14
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:59:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 11 of 12 filled at 69.635: the candle low 54 went below the order price. Average price 80.0953, take-profit 80.5758",
+   "details": null,
+   "id": 15
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:59:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 12 of 12 filled at 64.707: the candle low 54 went below the order price. Average price 76.2019, take-profit 76.6591",
+   "details": null,
+   "id": 16
+  },
+  {
+   "account": "replay",
+   "cycle_id": 2,
+   "decided_at": "2026-12-01 01:59:59.999",
+   "action": "stop_loss",
+   "reason": "stop-loss: the candle low 54 reached the stop-loss 59.72985000; 131.22 HYPE sold at 54.97250000 (the open minus 0.05% slippage)",
+   "details": "{\"fee\": \"3.246071152500000\", \"result\": \"-2790.521441109375000000\"}",
+   "id": 17
+  },
+  {
+   "account": "replay",
+   "cycle_id": null,
+   "decided_at": "2026-12-01 02:00:00.000",
+   "action": "cycle_not_started",
+   "reason": "cycle not started: waiting for a person to allow a new cycle (cycle 2 was closed by stop-loss). Replay takes no commands, so it holds the open position until the data ends",
+   "details": "{\"problem\": \"waiting_for_person\"}",
+   "id": 18
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:00:00.000",
+   "action": "start_cycle",
+   "reason": "cycle started: grid of 19,994.77 USDC in 12 orders from 100.05000000 down to 65.032, first order 368.18 USDC at market",
+   "details": "{\"grid_size\": \"20000.00000000\", \"entry_price\": \"100.05000000\"}",
+   "id": 19
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 2 of 12 filled at 99.294: the candle low 64 went below the order price. Average price 99.6284, take-profit 100.2262",
+   "details": null,
+   "id": 20
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 3 of 12 filled at 97.760: the candle low 64 went below the order price. Average price 98.8539, take-profit 99.4471",
+   "details": null,
+   "id": 21
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 4 of 12 filled at 95.670: the candle low 64 went below the order price. Average price 97.7511, take-profit 98.3376",
+   "details": null,
+   "id": 22
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 5 of 12 filled at 93.110: the candle low 64 went below the order price. Average price 96.3223, take-profit 96.9002",
+   "details": null,
+   "id": 23
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 6 of 12 filled at 90.132: the candle low 64 went below the order price. Average price 94.5611, take-profit 95.1285",
+   "details": null,
+   "id": 24
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 7 of 12 filled at 86.773: the candle low 64 went below the order price. Average price 92.4609, take-profit 93.0156",
+   "details": null,
+   "id": 25
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 8 of 12 filled at 83.059: the candle low 64 went below the order price. Average price 90.0112, take-profit 90.5513",
+   "details": null,
+   "id": 26
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 9 of 12 filled at 79.012: the candle low 64 went below the order price. Average price 87.2060, take-profit 87.7292",
+   "details": null,
+   "id": 27
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 10 of 12 filled at 74.649: the candle low 64 went below the order price. Average price 84.0379, take-profit 84.5421",
+   "details": null,
+   "id": 28
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 11 of 12 filled at 69.985: the candle low 64 went below the order price. Average price 80.5007, take-profit 80.9837",
+   "details": null,
+   "id": 29
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:29:59.999",
+   "action": "grid_order_filled",
+   "reason": "grid order 12 of 12 filled at 65.032: the candle low 64 went below the order price. Average price 76.5878, take-profit 77.0473",
+   "details": null,
+   "id": 30
+  },
+  {
+   "account": "stress",
+   "cycle_id": 3,
+   "decided_at": "2026-12-01 00:44:59.999",
+   "action": "liquidation",
+   "reason": "liquidation: the candle low 30 reached the liquidation price 40.31119676; 261.07 HYPE sold at 40.29104116 (the liquidation price minus 0.05% slippage)",
+   "details": "{\"fee\": \"4.733451952038540\", \"result\": \"-9483.793266869838540000\"}",
+   "id": 31
+  },
+  {
+   "account": "stress",
+   "cycle_id": null,
+   "decided_at": "2026-12-01 00:45:00.000",
+   "action": "cycle_not_started",
+   "reason": "cycle not started: waiting for a person to allow a new cycle (cycle 1 was closed by liquidation). Replay takes no commands, so it holds the open position until the data ends",
+   "details": "{\"problem\": \"waiting_for_person\"}",
+   "id": 32
+  },
+  {
+   "account": "live",
+   "cycle_id": 4,
+   "decided_at": "2026-12-01 00:05:12.000",
+   "action": "start_cycle",
+   "reason": "cycle started: grid of 9,993.78 USDC in 12 orders from 100 down to 65.000, first order 184.00 USDC at market",
+   "details": "{\"grid_size\": \"10000.00000000\", \"entry_price\": \"100\"}",
+   "id": 33
+  },
+  {
+   "account": "live",
+   "cycle_id": 4,
+   "decided_at": "2026-12-01 00:07:22.000",
+   "action": "grid_order_filled",
+   "reason": "grid order 2 of 12 filled at 99.290: the best ask 99 is below the order price. Average price 99.6242, take-profit 100.2220",
+   "details": null,
+   "id": 34
+  },
+  {
+   "account": "live",
+   "cycle_id": 4,
+   "decided_at": "2026-12-01 00:07:22.000",
+   "action": "grid_order_filled",
+   "reason": "grid order 3 of 12 filled at 97.756: the low 97.5 of the 00:07 UTC candle went below the order price. Average price 98.8506, take-profit 99.4437",
+   "details": null,
+   "id": 35
+  },
+  {
+   "account": "live",
+   "cycle_id": 4,
+   "decided_at": "2026-12-01 01:05:12.000",
+   "action": "take_profit",
+   "reason": "take-profit: selling 7.10 HYPE in the order book gives 99.542253521126760563, at or above take-profit 99.44372911",
+   "details": "{\"fee\": \"0.31803750\", \"result\": \"4.417970484000000000\"}",
+   "id": 36
+  },
+  {
+   "account": "live",
+   "cycle_id": 5,
+   "decided_at": "2026-12-01 01:05:14.000",
+   "action": "start_cycle",
+   "reason": "cycle started: grid of 10,000.72 USDC in 12 orders from 99.6 down to 64.740, first order 184.26 USDC at market",
+   "details": "{\"grid_size\": \"10004.41797048\", \"entry_price\": \"99.6\"}",
+   "id": 37
+  },
+  {
+   "account": "live",
+   "cycle_id": 5,
+   "decided_at": "2026-12-01 01:06:52.000",
+   "action": "grid_order_filled",
+   "reason": "grid order 2 of 12 filled at 98.848: the best ask 98.8 is below the order price. Average price 99.1808, take-profit 99.7759",
+   "details": null,
+   "id": 38
+  }
+ ],
+ "engine_state": [
+  {
+   "account": "replay",
+   "status": "stopped",
+   "hold_reason": "stop_loss",
+   "hold_message": "cycle 2 was closed by stop-loss",
+   "equity_peak": "10003.730667176090950000",
+   "max_drawdown": "0.278948077867144238",
+   "drawdown_alerted": "0.2",
+   "updated_at": "2026-12-01 02:14:59.999"
+  },
+  {
+   "account": "stress",
+   "status": "stopped",
+   "hold_reason": "liquidation",
+   "hold_message": "cycle 1 was closed by liquidation",
+   "equity_peak": "10000",
+   "max_drawdown": "0.948379326686983854",
+   "drawdown_alerted": "0.3",
+   "updated_at": "2026-12-01 00:59:59.999"
+  }
  ]
 }

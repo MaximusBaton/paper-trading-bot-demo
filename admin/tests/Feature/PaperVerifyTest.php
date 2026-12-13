@@ -79,6 +79,73 @@ class PaperVerifyTest extends TestCase
         $this->assertContains($problem, $this->problems($account));
     }
 
+    /** @return array<string, array{string, int, string, string, string, string}> */
+    public static function missedEvents(): array
+    {
+        return [
+            'grid order the low went through' => ['candles', 2, 'low', '95', 'replay',
+                'cycle 1, grid order 4: the candle at 2026-12-01 00:15:00.000 UTC went below its price 95.67, but it did not fill'],
+            'take-profit reached' => ['candles', 3, 'high', '99.9', 'replay',
+                'cycle 1: the candle at 2026-12-01 00:30:00.000 UTC reached take-profit 99.44784379, but the cycle was not closed'],
+            'stop-loss reached' => ['candles', 7, 'low', '59', 'replay',
+                'cycle 2: the candle at 2026-12-01 01:30:00.000 UTC reached the stop-loss 59.72985, but the cycle was not closed by it'],
+            'largest open loss of a cycle' => ['cycles', 1, 'max_drawdown', '13', 'replay',
+                'cycle 1: largest open loss 13 stored, 13.16848 calculated'],
+        ];
+    }
+
+    #[DataProvider('missedEvents')]
+    public function test_what_should_have_happened_but_did_not_is_found(
+        string $table, int $id, string $column, string $value, string $account, string $problem,
+    ): void {
+        DB::table($table)->where('id', $id)->update([$column => $value]);
+
+        $this->assertSame(1, Artisan::call('paper:verify', ['account' => $account]));
+
+        $this->assertContains($problem, $this->problems($account));
+    }
+
+    public function test_a_wrong_largest_drawdown_of_the_account_is_found(): void
+    {
+        DB::table('engine_state')->where('account', 'replay')->update(['max_drawdown' => '0.27']);
+
+        $this->assertSame(1, Artisan::call('paper:verify', ['account' => 'replay']));
+
+        $this->assertSame(
+            ['the account: largest drawdown 0.27 stored, 0.278948077867144238 calculated'],
+            $this->problems('replay'),
+        );
+    }
+
+    public function test_a_cycle_that_could_start_but_did_not_is_found(): void
+    {
+        // Replay cycle 2 never happened: the candle at 01:00 had no cycle and no reason in the journal.
+        foreach (['ledger_entries', 'funding_payments', 'fills', 'decisions', 'orders'] as $table) {
+            DB::table($table)->where('cycle_id', 2)->delete();
+        }
+        DB::table('cycles')->where('id', 2)->delete();
+
+        $this->assertSame(1, Artisan::call('paper:verify', ['account' => 'replay']));
+
+        $this->assertContains(
+            'the candle at 2026-12-01 01:00:00.000 UTC: no cycle was open and none started, and no reason was written',
+            $this->problems('replay'),
+        );
+    }
+
+    public function test_an_hour_with_an_open_position_and_no_funding_payment_is_found(): void
+    {
+        DB::table('ledger_entries')->where('reference', 'funding:1')->delete();
+        DB::table('funding_payments')->where('id', 1)->delete();
+
+        $this->assertSame(1, Artisan::call('paper:verify', ['account' => 'replay']));
+
+        $this->assertContains(
+            'cycle 1: no funding payment for the hour 2026-12-01 00:00 UTC, although the position was open',
+            $this->problems('replay'),
+        );
+    }
+
     public function test_a_changed_order_book_in_the_source_of_a_live_fill_is_found(): void
     {
         $source = json_decode((string) DB::table('fills')->where('id', 31)->value('source'), true);
