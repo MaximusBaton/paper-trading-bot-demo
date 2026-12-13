@@ -1,0 +1,18 @@
+# Local settings and secrets
+.env
+.env.backup
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+/.idea
+/.vscode
+/.zed
+
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.venv/

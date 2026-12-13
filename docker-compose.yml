@@ -1,0 +1,104 @@
+name: paper-trading-bot-demo
+
+# One .env in the project root serves Docker Compose, the admin panel and the engine.
+
+x-php: &php
+  build:
+    context: docker/php
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  image: paper-trading-bot-demo-app
+  volumes:
+    - .:/project
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-engine: &engine
+  build:
+    context: bot
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  image: paper-trading-bot-demo-bot
+  volumes:
+    - ./bot:/app
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *php
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    environment:
+      PHP_CLI_SERVER_WORKERS: 4
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  queue:
+    <<: *php
+    command: php artisan queue:work --sleep=1
+
+  scheduler:
+    <<: *php
+    command: php artisan schedule:work
+
+  # Long polling for a real Telegram bot: docker compose --profile telegram up -d
+  telegram:
+    <<: *php
+    command: php artisan telegram:poll
+    profiles: [telegram]
+
+  # The trading engine. It gets only its own MySQL user, never the admin panel's.
+  bot:
+    <<: *engine
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE}
+      DB_USERNAME: ${ENGINE_DB_USERNAME}
+      DB_PASSWORD: ${ENGINE_DB_PASSWORD}
+    # Stage 1: one look at the exchange data, then exit. The long-running process comes later.
+    command: ["check"]
+
+  # Engine checks: docker compose run --rm bot-tests pytest
+  # Tests use the separate test database; the admin user there only prepares test data.
+  bot-tests:
+    <<: *engine
+    entrypoint: []
+    command: ["pytest"]
+    profiles: [tests]
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_TEST_DATABASE}
+      DB_USERNAME: ${ENGINE_DB_USERNAME}
+      DB_PASSWORD: ${ENGINE_DB_PASSWORD}
+      TEST_ADMIN_DB_USERNAME: ${DB_USERNAME}
+      TEST_ADMIN_DB_PASSWORD: ${DB_PASSWORD}
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      DB_TEST_DATABASE: ${DB_TEST_DATABASE}
+      ENGINE_DB_USERNAME: ${ENGINE_DB_USERNAME}
+      ENGINE_DB_PASSWORD: ${ENGINE_DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  db-data:
