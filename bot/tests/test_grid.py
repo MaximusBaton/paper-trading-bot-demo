@@ -1,4 +1,4 @@
-"""The grid of STRATEGY.md: prices, sizes, rounding and the risk table."""
+"""The grid of STRATEGY.md: prices, sizes, rounding, and the loss of the whole grid at a price drop."""
 
 from decimal import Decimal
 from fractions import Fraction
@@ -35,12 +35,12 @@ def test_grid_for_entry_price_100_has_prices_100_to_65_and_average_price_76_6() 
     assert rounded(full_grid(Decimal(100), CAPITAL, PARAMS).average_price, 1) == Decimal("76.6")
 
 
-def test_grid_for_entry_price_60_475_matches_the_owners_preview_within_0_002() -> None:
-    # The owner's grid preview at P = 60.475 (12.12.2026).
-    preview = ["60.475", "60.018", "59.091", "57.827", "56.28", "54.48",
+def test_grid_for_entry_price_60_475_matches_the_reference_grid_within_0_002() -> None:
+    # A reference grid at P = 60.475 from another grid calculator (Dec 12, 2026), rounded the same way.
+    reference = ["60.475", "60.018", "59.091", "57.827", "56.28", "54.48",
                "52.449", "50.204", "47.758", "45.121", "42.302", "39.308"]  # fmt: skip
     grid = build_grid(Decimal("60.475"), Decimal("166"), PARAMS, HYPE)
-    for level, expected in zip(grid, preview, strict=True):
+    for level, expected in zip(grid, reference, strict=True):
         assert abs(level.price - Decimal(expected)) <= Decimal("0.002"), level
 
 
@@ -109,7 +109,7 @@ def test_grid_equals_capital_at_cycle_start_one_tenth_deposit_times_10x_leverage
     [("0.35", "15"), ("0.5", "35"), ("0.6", "48"), ("0.7", "61")],
 )
 def test_full_grid_loses_about_15_35_48_61_percent_after_a_35_50_60_70_percent_drop(drop: str, loss: str) -> None:
-    # STRATEGY.md risk table, before fees and funding: 15.1%, 34.7%, 47.7%, 60.8%.
+    # Loss of the whole grid, before fees and funding: 15.1%, 34.7%, 47.7%, 60.8% of capital.
     assert rounded(full_grid_loss(PARAMS, Decimal(drop)) * 100, 0) == Decimal(loss)
 
 

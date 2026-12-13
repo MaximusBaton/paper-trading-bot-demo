@@ -1,19 +1,18 @@
-# The strategy, as the client sent it
+# The strategy: an example brief
 
-*This is an example client's brief, kept as received. The rules are an example, not advice.
-The code that implements them: [`bot/paperbot/grid.py`](bot/paperbot/grid.py) and
+*There is no real client behind this demo. This is an example brief written for it, in the form
+clients usually send trading rules: a few lines of words and numbers. The rules are an example,
+not advice. The code that implements them: [`bot/paperbot/grid.py`](bot/paperbot/grid.py) and
 [`bot/paperbot/strategy.py`](bot/paperbot/strategy.py).*
 
 ---
-
-Hi! These are the rules of my bot. Please build it exactly like this, first in paper mode.
 
 **Market.** HYPE perpetual on Hyperliquid. Long only.
 
 **Margin.** Cross margin, 10x leverage.
 
-**Money.** Start with 10,000 USDC. At the start of every cycle the bot uses 1/10 of my capital
-as its deposit. With 10x leverage the whole grid is then as big as my capital, so the account itself
+**Money.** Start with 10,000 USDC. At the start of every cycle the bot uses 1/10 of the capital
+as its deposit. With 10x leverage the whole grid is then as big as the capital, so the account itself
 is at 1x.
 
 **The grid.** 12 orders. The first one buys at market. The other 11 are limit buy orders below it.
@@ -22,7 +21,7 @@ is at 1x.
 - Martingale 25%: every order is 1.25 times bigger than the one before.
 - Density 1.6: orders are closer together near the entry and further apart at the bottom.
 
-This is how I calculate it. Order number `i` goes from 0 to 11, `P` is the entry price:
+How the grid is calculated. Order number `i` goes from 0 to 11, `P` is the entry price:
 
 - price of order `i`: `P × (1 − 0.35 × (i / 11)^1.6)`
 - USDC of order `i`: its share `1.25^i / (1.25^0 + 1.25^1 + … + 1.25^11)` of the grid
@@ -38,5 +37,3 @@ close the whole position at market.
 **Next cycle.** Right after the previous one closes.
 
 The grid does not move up after the price. The first order is at market anyway, so there is nothing to move.
-
-Thanks!

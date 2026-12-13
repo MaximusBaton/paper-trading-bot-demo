@@ -1,7 +1,7 @@
 """Hyperliquid public market data. Every request goes to the public /info endpoint, without keys.
 
 This module cannot send orders: it knows only INFO_URL and only reads.
-Rules below are from the Hyperliquid docs (checked 13.12.2026):
+Rules below are from the Hyperliquid docs (checked Dec 13, 2026):
 - prices: at most 5 significant figures and at most 6 - szDecimals decimals (perpetuals);
 - sizes: rounded to szDecimals from meta;
 - smallest order: 10 USDC ("MinTradeNtl: Order must have minimum value of $10");

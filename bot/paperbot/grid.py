@@ -98,7 +98,7 @@ def is_exhausted(grid: list[GridLevel], filled: set[int]) -> bool:
 
 @dataclass(frozen=True)
 class FullGrid:
-    """The whole grid filled, without rounding, fees or funding: the risk table of STRATEGY.md."""
+    """The whole grid filled, without rounding, fees or funding: for the loss at a given price drop."""
 
     cost: Fraction
     size: Fraction
