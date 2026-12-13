@@ -216,6 +216,9 @@ def test_56_a_rerun_clears_only_its_own_account_and_the_live_account_is_untouche
     assert store.rows("cycles", account="live") == [{"account": "live", "number": 1, "status": "open", "id": 1}]
     assert {table: store.rows(table, account="stress") for table in store.tables} == stress_rows
     assert len(store.rows("candles", account="replay")) == 2
+    for table, rows in store.tables.items():
+        ids = [row["id"] for row in rows if "id" in row]
+        assert len(ids) == len(set(ids)), table
     assert [row["level"] for row in store.rows("fills", account="replay")] == [0, 1]
     with pytest.raises(ValueError, match="not on live"):
         replay.run(dataset([FLAT]), "live", PARAMS, d("10000"), store)

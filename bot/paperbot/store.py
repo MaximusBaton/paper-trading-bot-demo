@@ -77,7 +77,7 @@ class MemoryStore:
     def insert(self, table: str, row: dict[str, Any]) -> int:
         rows = self.tables.setdefault(table, [])
         new = {key: self._value(key, value) for key, value in row.items()}
-        new["id"] = len(rows) + 1
+        new["id"] = max((old["id"] for old in rows), default=0) + 1
         rows.append(new)
         return int(new["id"])
 
