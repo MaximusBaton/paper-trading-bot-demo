@@ -326,7 +326,8 @@ It walks the ledger in order, because every fill and funding payment moves the c
 - **Ledger:** every balance; every fill and payment booked once; trade result = sale − cost.
 - **Cycles:** position, average and take-profit price, stop and liquidation price, fees, funding, result, status,
   order statuses, when the grid was exhausted.
-- **Equity points:** cash + position × price − cost at that moment, and the drawdown from the highest equity.
+- **Equity points:** cash + position × price − cost at that moment, and the drawdown from the highest equity;
+  in Replay the price is the candle close.
 
 It also looks for what should have happened but did not:
 
@@ -340,7 +341,8 @@ It also looks for what should have happened but did not:
   (live); an hour that started less than 15 minutes before that end is not required yet.
 
 What it cannot calculate again: the oracle price and the funding rate (they are stored as the exchange gave them);
-the liquidation trigger of a live sale (the price may have been reached by a 1-minute candle between order books).
+the price of a live equity point (the best bid of that moment; order books are stored only with fills); the
+liquidation trigger of a live sale (the price may have been reached by a 1-minute candle between order books).
 
 ## Tables
 
@@ -458,7 +460,7 @@ Things the owner should hear about. The admin panel turns live-account events in
 ### `equity_points` — written by the engine
 
 Equity and drawdown over time, for the chart: once a minute live, at the close of every candle in Replay.
-`price` is the price the open position was valued at (in Replay the candle close); `equity` = cash + position
+`price` is the price the open position was valued at (in Replay the candle close, live the best bid); `equity` = cash + position
 size × `price` − position cost; `drawdown` = (highest equity so far, start capital included − equity) ÷ that
 highest equity, truncated to 18 decimals.
 

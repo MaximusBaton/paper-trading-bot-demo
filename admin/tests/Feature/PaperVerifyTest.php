@@ -161,6 +161,17 @@ class PaperVerifyTest extends TestCase
         ], $this->problems('live'));
     }
 
+    public function test_a_live_equity_point_is_valued_at_the_best_bid_not_at_a_candle_close(): void
+    {
+        DB::table('candles')->insert([
+            'account' => 'live', 'interval' => '1m', 'open_time' => '2026-12-01 00:06:00.000',
+            'close_time' => '2026-12-01 00:06:59.999', 'open' => '99', 'high' => '99', 'low' => '98.95',
+            'close' => '98.96', 'volume' => '1',
+        ]);
+
+        $this->assertSame(0, Artisan::call('paper:verify', ['account' => 'live']));
+    }
+
     public function test_an_unknown_account_is_refused(): void
     {
         $this->assertSame(1, Artisan::call('paper:verify', ['account' => 'other']));

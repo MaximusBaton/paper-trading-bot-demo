@@ -629,7 +629,9 @@ final class AccountCheck
             $this->same($name, 'equity', $point->equity, $equity);
             $peak = max($peak, $equity);
             $this->same($name, 'drawdown', $point->drawdown, ($peak - $equity)->div($peak, 18));
-            if ($this->candles !== []) {
+            // Replay values the position at the candle close. Live uses the best bid of that moment: the order book
+            // is not stored, so only the arithmetic above can be checked (like an oracle funding price).
+            if ($this->candles !== [] && $this->candles[0]->interval === '15m') {
                 $candle = $this->candlesByCloseTime[$point->at] ?? null;
                 $this->same($name, 'price (candle close)', $point->price, $candle->close ?? '');
             }
