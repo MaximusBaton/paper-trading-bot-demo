@@ -1,4 +1,4 @@
-"""Market data from Hyperliquid, read from saved real answers (recorded 13.12.2026)."""
+"""Market data from Hyperliquid, read from saved real answers (recorded Dec 13, 2026)."""
 
 import inspect
 import json
@@ -107,8 +107,9 @@ def test_book_every_2s_and_candles_every_10s_stay_under_the_exchange_rate_limit(
     every = {poll.request: poll.every_seconds for poll in POLLS}
     assert every["l2Book"] == 2
     assert every["candleSnapshot"] == 10
-    # 30 * 2 + 6 * 40 + 1 * 20 = 320 of 1200, counting the unknown candle surcharge at its worst.
-    assert weight_per_minute() == 320
+    assert every["fundingHistory"] == 3600
+    # 30 * 2 + 6 * 40 + 1 * 20 + 1 * 40 = 360 of 1200, counting the unknown surcharges at their worst.
+    assert weight_per_minute() == 360
     assert weight_per_minute() <= WEIGHT_LIMIT_PER_MINUTE
 
 
