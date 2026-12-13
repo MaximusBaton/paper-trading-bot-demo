@@ -4,7 +4,7 @@ Live mode and Replay call the same methods; they differ only in where prices com
 Every change is written to the store together with its reason (docs/contract.md).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -187,6 +187,7 @@ class Trader:
                 "capital_at_start": self.cash,
                 "grid_size": grid_size,
                 "params": params.as_json(),
+                "rules": rules_json(self.rules),
             },
         )
         self.cycles_started = number
@@ -372,6 +373,7 @@ class Trader:
             {
                 "account": self.account,
                 "at": at,
+                "price": close,
                 "equity": equity_close,
                 "drawdown": floor_to((Fraction(self.peak) - Fraction(equity_close)) / Fraction(self.peak), 18),
             },
@@ -492,6 +494,11 @@ class Trader:
                 "grid_exhausted_at": cycle.exhausted_at,
             },
         )
+
+
+def rules_json(rules: TradingRules) -> dict[str, Any]:
+    """The exchange's order rules a cycle was built with, numbers as text: paper:verify needs them."""
+    return {key: value if isinstance(value, int) else str(value) for key, value in asdict(rules).items()}
 
 
 def floor_to_zero(value: Decimal) -> Decimal:

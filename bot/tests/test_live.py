@@ -336,6 +336,14 @@ def test_47_every_fill_and_funding_payment_saves_the_data_needed_to_check_it_aga
     assert grid["candle"]["low"] == "99"
     assert sale["side"] == "bids"
     assert sale["levels"] == [{"price": "101", "size": DEEP}]
+    rules = live.rows("cycles")[0]["rules"]
+    assert rules == {
+        "size_decimals": 2,
+        "price_significant_figures": 5,
+        "price_max_decimals": 4,
+        "min_order_value": "10",
+        "maintenance_margin_rate": "0.05",
+    }
     (payment,) = live.rows("funding_payments")
     assert (payment["rate"], payment["price"], payment["price_source"]) == (d("0.0000125"), d("99.5"), "oracle")
     # 1.84 from order 0, 2.31 from grid order 2 at 99.471.

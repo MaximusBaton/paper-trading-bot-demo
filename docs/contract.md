@@ -286,6 +286,7 @@ A cycle starts with a market buy and ends when the whole position is closed.
 | `started_at`, `ended_at` | When. |
 | `capital_at_start`, `grid_size` | Cash when the cycle started (no position is open then), and the grid built from it. |
 | `params` | Copy of the settings used by this cycle, numbers as strings. |
+| `rules` | The exchange's order rules the cycle was built with: size decimals, price significant figures, price decimals, smallest order, maintenance margin rate. |
 | `entry_price` | P: the average fill price of order 0. |
 | `filled_levels` | How many grid orders have filled, order 0 included. |
 | `position_size`, `position_cost` | HYPE bought and USDC paid, without fees. |
@@ -341,5 +342,12 @@ Things the owner should hear about. The admin panel turns live-account events in
 
 ### `equity_points` — written by the engine
 
-Equity and drawdown over time, for the chart: once a minute live, at the close of every candle in Replay
-(equity at the close price; drawdown from the highest equity so far).
+Equity and drawdown over time, for the chart: once a minute live, at the close of every candle in Replay.
+`price` is the price the open position was valued at (in Replay the candle close); `equity` = cash + position
+size × `price` − position cost; `drawdown` = (highest equity so far, start capital included − equity) ÷ that
+highest equity, truncated to 18 decimals.
+
+### `verification_runs` — written by the admin panel
+
+One row per `paper:verify` run and account: when it ran, how many cycles, fills, funding payments and equity
+points it calculated again, and every problem it found, in words, with the fill, payment or cycle number.

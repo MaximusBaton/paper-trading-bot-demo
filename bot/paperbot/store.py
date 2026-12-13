@@ -23,7 +23,7 @@ ACCOUNT_TABLES = (
     "candles",
     "engine_state",
 )
-JSON_COLUMNS = {"params", "source", "details", "data"}
+JSON_COLUMNS = {"params", "rules", "source", "details", "data"}
 MAX_DECIMALS = 18
 
 

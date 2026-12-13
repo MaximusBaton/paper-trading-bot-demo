@@ -158,6 +158,7 @@ def test_h_a_cycle_still_open_at_the_end_stays_open_and_counts_in_equity_and_tot
     equity = d("10000") - open_cycle.fees + open_result
     assert trader.equity(d("90")) == equity
     assert store.rows("equity_points")[-1]["equity"] == equity
+    assert store.rows("equity_points")[-1]["price"] == d("90")
     assert trader.total_fees == open_cycle.fees
     assert [row["status"] for row in store.rows("orders") if row["level"] in (5, 6)] == ["filled", "open"]
 
