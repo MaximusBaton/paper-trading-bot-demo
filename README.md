@@ -114,13 +114,13 @@ rule — is written down in [docs/contract.md](docs/contract.md).
 
 | Situation | What the bot does | Test |
 |---|---|---|
-| The bot restarts in the middle of a cycle | Position, average price and open orders come back from the database | [`test_t02_60_…`](bot/tests/test_engine.py) |
-| It crashes between a fill and saving it | Nothing is half-written: no second entry, no double fill | [`test_t03_61_…`](bot/tests/test_engine.py) |
-| It was down for hours | Grid orders the price went through meanwhile are filled from 1-minute candles; take-profit only at the current price | [`test_t05_63_…`](bot/tests/test_engine.py) |
+| The bot restarts in the middle of a cycle | Position, average price and open orders come back from the database | [`test_t02_…`](bot/tests/test_engine.py) |
+| It crashes between a fill and saving it | Nothing is half-written: no second entry, no double fill | [`test_t03_…`](bot/tests/test_engine.py) |
+| It was down for hours | Grid orders the price went through meanwhile are filled from 1-minute candles; take-profit only at the current price | [`test_t05_…`](bot/tests/test_engine.py) |
 | The exchange is unreachable or rate-limits | Growing pauses, one alert when data stops and one when it is back | [`test_t07_…`](bot/tests/test_exchange.py) |
-| The order book is too thin | The order is refused with the reason, not filled at an invented price | [`test_t09_32_…`](bot/tests/test_paper.py) |
+| The order book is too thin | The order is refused with the reason, not filled at an invented price | [`test_t09_…`](bot/tests/test_paper.py) |
 | The whole grid has filled and the price keeps falling | No new orders; "grid exhausted", an alert, the loss shown | [`test_t12_…`](bot/tests/test_grid.py) |
-| Emergency stop | Grid cancelled, position sold at market, no new cycle until Resume, also after a restart | [`test_t14_70_…`](bot/tests/test_engine.py) |
+| Emergency stop | Grid cancelled, position sold at market, no new cycle until Resume, also after a restart | [`test_t14_…`](bot/tests/test_engine.py) |
 | Telegram or the admin panel is down | Trading goes on; notifications wait and go out later | [`test_t16_…`](admin/tests/Feature/TelegramTest.php) |
 
 Every situation in the table in [docs/contract.md](docs/contract.md) has a test with its code in the name.

@@ -66,7 +66,7 @@ def test_grid_prices_used_below() -> None:
     assert levels == {"first": d("99.294"), "last": d("65.032")}
 
 
-def test_49_57_entry_is_at_the_candle_open_plus_slippage_at_the_candle_open_time() -> None:
+def test_entry_is_at_the_candle_open_plus_slippage_at_the_candle_open_time() -> None:
     store, _ = run([FLAT])
     (entry,) = store.rows("fills")
     assert (entry["price"], entry["size"], entry["notional"]) == (d("100.05"), d("1.84"), d("184.092"))
@@ -75,21 +75,21 @@ def test_49_57_entry_is_at_the_candle_open_plus_slippage_at_the_candle_open_time
     assert store.rows("cycles")[0]["started_at"] == opened(0)
 
 
-def test_48_50_grid_levels_fill_in_the_entry_candle_but_take_profit_does_not() -> None:
+def test_grid_levels_fill_in_the_entry_candle_but_take_profit_does_not() -> None:
     store, _ = run([("100", "110", "99", "105"), ("105", "106", "104", "105")])
     assert fills(store)[:2] == [(0, d("100.05"), opened(0)), (1, LEVEL_1, closed(0))]
     sale = store.rows("fills", side="sell")
     assert [row["filled_at"] for row in sale] == [closed(1)]
 
 
-def test_51_take_profit_does_not_count_in_a_candle_with_an_averaging_fill() -> None:
+def test_take_profit_does_not_count_in_a_candle_with_an_averaging_fill() -> None:
     store, _ = run([FLAT, ("100", "110", "99", "105"), ("105", "106", "104", "105")])
     assert fills(store)[1] == (1, LEVEL_1, closed(1))
     (sale,) = store.rows("fills", side="sell")
     assert sale["filled_at"] == closed(2)
 
 
-def test_52_take_profit_fills_at_its_level_when_the_high_minus_slippage_reaches_it() -> None:
+def test_take_profit_fills_at_its_level_when_the_high_minus_slippage_reaches_it() -> None:
     # Take-profit = 100.05 × 1.006 = 100.6503. 100.70 × 0.9995 = 100.64965 is short of it, 100.71 is not.
     store, _ = run([FLAT, ("100", "100.70", "100", "100.5"), ("100.5", "100.71", "100", "100.5")])
     (sale,) = store.rows("fills", side="sell")
@@ -99,7 +99,7 @@ def test_52_take_profit_fills_at_its_level_when_the_high_minus_slippage_reaches_
     assert (cycle["close_reason"], cycle["ended_at"]) == ("take_profit", closed(2))
 
 
-def test_t20_53_stop_fills_at_the_stop_price_minus_slippage() -> None:
+def test_t20_stop_fills_at_the_stop_price_minus_slippage() -> None:
     # Stop = 100.05 × (1 − 0.4) = 60.03; sold at 60.03 × 0.9995.
     store, _ = run([FLAT, ("100", "100", "60", "61")], params=STOP)
     (sale,) = store.rows("fills", side="sell")
@@ -107,7 +107,7 @@ def test_t20_53_stop_fills_at_the_stop_price_minus_slippage() -> None:
     assert store.rows("cycles")[0]["close_reason"] == "stop_loss"
 
 
-def test_t20_53_stop_fills_at_the_open_minus_slippage_if_the_candle_opened_below_it() -> None:
+def test_t20_stop_fills_at_the_open_minus_slippage_if_the_candle_opened_below_it() -> None:
     store, _ = run([FLAT, ("100", "100", "70", "70"), ("55", "56", "54", "55")], params=STOP)
     (sale,) = store.rows("fills", side="sell")
     assert sale["price"] == d("54.9725")
@@ -116,7 +116,7 @@ def test_t20_53_stop_fills_at_the_open_minus_slippage_if_the_candle_opened_below
     assert source["trigger_price"] == "60.03000000"
 
 
-def test_54_c_stop_and_take_profit_in_one_candle_the_stop_counts_after_the_passed_levels_fill() -> None:
+def test_stop_and_take_profit_in_one_candle_the_stop_counts_after_the_passed_levels_fill() -> None:
     store, trader = run([FLAT, ("100", "110", "60", "105")], params=STOP)
     rows = store.rows("fills")
     assert [row["level"] for row in rows] == [*range(12), None]
@@ -163,7 +163,7 @@ def test_a_cycle_still_open_at_the_end_stays_open_and_counts_in_equity_and_total
     assert [row["status"] for row in store.rows("orders") if row["level"] in (5, 6)] == ["filled", "open"]
 
 
-def test_43_b_replay_funding_uses_the_previous_candle_close_once_per_hour_on_the_position_held() -> None:
+def test_replay_funding_uses_the_previous_candle_close_once_per_hour_on_the_position_held() -> None:
     rates = [FundingRate(T0 + timedelta(hours=h), d("0.0000125")) for h in (-1, 0, 1, 2)]
     rows = [FLAT] * 3 + [("100", "100", "99.5", "99.5")] + [("99.5", "100", "99.5", "99.8")] * 6
     store, trader = run(rows, funding=rates)
@@ -186,7 +186,7 @@ def test_no_funding_without_a_position() -> None:
     assert store.rows("funding_payments") == []
 
 
-def test_47_every_replay_fill_saves_its_candle_and_rule() -> None:
+def test_every_replay_fill_saves_its_candle_and_rule() -> None:
     store, _ = run([FLAT, ("100", "110", "99", "105"), ("105", "106", "104", "105")])
     for row in store.rows("fills"):
         assert row["trigger"] == "replay_candle"
@@ -198,7 +198,7 @@ def test_47_every_replay_fill_saves_its_candle_and_rule() -> None:
     assert "slippage" not in grid
 
 
-def test_55_two_runs_give_identical_rows() -> None:
+def test_two_runs_give_identical_rows() -> None:
     first, second = MemoryStore(), MemoryStore()
     replay.run(stress.make(), "stress", PARAMS, d("10000"), first)
     replay.run(stress.make(), "stress", PARAMS, d("10000"), second)
@@ -206,7 +206,7 @@ def test_55_two_runs_give_identical_rows() -> None:
     assert len(first.rows("fills")) > 12
 
 
-def test_56_a_rerun_clears_only_its_own_account_and_the_live_account_is_untouched() -> None:
+def test_a_rerun_clears_only_its_own_account_and_the_live_account_is_untouched() -> None:
     store = MemoryStore()
     store.insert("cycles", {"account": "live", "number": 1, "status": "open"})
     replay.run(stress.make(), "stress", PARAMS, d("10000"), store)
@@ -226,7 +226,7 @@ def test_56_a_rerun_clears_only_its_own_account_and_the_live_account_is_untouche
         store.delete_account("live")
 
 
-def test_57_record_times_come_from_the_candles_not_the_clock() -> None:
+def test_record_times_come_from_the_candles_not_the_clock() -> None:
     data = stress.make()
     store = MemoryStore()
     replay.run(data, "stress", PARAMS, d("10000"), store)
@@ -245,7 +245,7 @@ def test_57_record_times_come_from_the_candles_not_the_clock() -> None:
     assert {row["funding_time"] for row in store.rows("funding_payments")} <= funding_times
 
 
-def test_58_replay_ignores_commands_and_writes_mysql_rows_exactly_as_in_memory(
+def test_replay_ignores_commands_and_writes_mysql_rows_exactly_as_in_memory(
     engine_db: Connection, admin_db: Connection
 ) -> None:
     with admin_db.cursor() as cursor:
@@ -292,7 +292,7 @@ def test_58_replay_ignores_commands_and_writes_mysql_rows_exactly_as_in_memory(
         admin_db.commit()
 
 
-def test_59_stress_entry_at_100_05_full_grid_at_65_losses_at_65_50_40_match_the_risk_table() -> None:
+def test_stress_entry_at_100_05_full_grid_at_65_losses_at_65_50_40_match_the_risk_table() -> None:
     data = stress.make()
     store = MemoryStore()
     trader = replay.run(data, "stress", PARAMS, d("10000"), store)

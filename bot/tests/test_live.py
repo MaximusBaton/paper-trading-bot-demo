@@ -83,7 +83,7 @@ class Live:
         return [row["action"] for row in self.rows("decisions")]
 
 
-def test_06_the_grid_is_built_from_the_average_fill_price_of_the_first_market_order() -> None:
+def test_the_grid_is_built_from_the_average_fill_price_of_the_first_market_order() -> None:
     live = Live()
     live.step(book(at(0), asks=[("100", "1"), ("100.5", DEEP)], bids=[("99.9", DEEP)]))
     cycle = live.trader.cycle
@@ -97,7 +97,7 @@ def test_06_the_grid_is_built_from_the_average_fill_price_of_the_first_market_or
     assert cycle.orders[0].price == d("99.471")
 
 
-def test_06_order_0_is_the_fill_its_size_is_not_recalculated_and_it_costs_at_most_its_share() -> None:
+def test_order_0_is_the_fill_its_size_is_not_recalculated_and_it_costs_at_most_its_share() -> None:
     live = Live()
     live.step(book(at(0), asks=[("100", "1"), ("100.5", DEEP)], bids=[("99.9", DEEP)]))
     entry = live.rows("orders", level=0)[0]
@@ -107,7 +107,7 @@ def test_06_order_0_is_the_fill_its_size_is_not_recalculated_and_it_costs_at_mos
     assert fill["notional"] == d("184.42") <= share
 
 
-def test_31_order_0_pays_the_taker_fee_on_its_notional() -> None:
+def test_order_0_pays_the_taker_fee_on_its_notional() -> None:
     live = Live()
     live.start()
     fill = live.rows("fills", level=0)[0]
@@ -132,7 +132,7 @@ def test_t09_no_cycle_when_the_asks_hold_less_than_order_0() -> None:
     assert "not enough volume in the order book" in str(refusal["reason"])
 
 
-def test_33_35_a_grid_order_fills_at_its_own_price_with_maker_fee_when_the_best_ask_drops_below_it() -> None:
+def test_a_grid_order_fills_at_its_own_price_with_maker_fee_when_the_best_ask_drops_below_it() -> None:
     live = Live()
     live.start()
     live.step(at_price(at(2), "99.245"))
@@ -144,7 +144,7 @@ def test_33_35_a_grid_order_fills_at_its_own_price_with_maker_fee_when_the_best_
     assert (fill["liquidity"], fill["fee"]) == ("maker", d("99.245") * d("2.32") * d("0.00015"))
 
 
-def test_34_36_a_1_minute_low_below_the_order_fills_it_but_not_the_candle_of_the_minute_it_was_placed() -> None:
+def test_a_1_minute_low_below_the_order_fills_it_but_not_the_candle_of_the_minute_it_was_placed() -> None:
     live = Live()
     live.start()
     placed_minute = minute(at(0), low="90")
@@ -162,7 +162,7 @@ def test_34_36_a_1_minute_low_below_the_order_fills_it_but_not_the_candle_of_the
     assert source["candle"]["low"] == "99.24"
 
 
-def test_t11_37_a_fall_through_several_levels_between_reads_fills_all_of_them() -> None:
+def test_t11_a_fall_through_several_levels_between_reads_fills_all_of_them() -> None:
     live = Live()
     live.start()
     live.step(at_price(at(2), "95.7"))
@@ -196,7 +196,7 @@ def test_t12_once_the_whole_grid_has_filled_no_order_is_left_and_grid_exhausted_
     assert events[0]["message"].startswith("All 12 orders of cycle 1 have filled; no orders below 65")
 
 
-def test_t01_38_a_level_fills_only_once_while_the_price_hovers_around_it() -> None:
+def test_t01_a_level_fills_only_once_while_the_price_hovers_around_it() -> None:
     live = Live()
     live.start()
     for second, price in enumerate(["99.2", "99.3", "99.2", "99.25", "99.1"], start=1):
@@ -205,7 +205,7 @@ def test_t01_38_a_level_fills_only_once_while_the_price_hovers_around_it() -> No
     assert len(live.rows("orders", level=1)) == 1
 
 
-def test_39_take_profit_counts_the_price_the_whole_position_sells_at_in_the_book() -> None:
+def test_take_profit_counts_the_price_the_whole_position_sells_at_in_the_book() -> None:
     live = Live()
     live.start()
     # Take-profit is 100.6. The best bid is above it, but only 1 of the 1.84 HYPE sells there.
@@ -218,7 +218,7 @@ def test_39_take_profit_counts_the_price_the_whole_position_sells_at_in_the_book
     assert sale["notional"] == d("100.7") + d("100.6") * d("0.84")
 
 
-def test_40_before_take_profit_fresh_1_minute_candles_fill_the_passed_levels_first() -> None:
+def test_before_take_profit_fresh_1_minute_candles_fill_the_passed_levels_first() -> None:
     live = Live()
     live.start()
     passed = minute(at(60), low="99")
@@ -229,7 +229,7 @@ def test_40_before_take_profit_fresh_1_minute_candles_fill_the_passed_levels_fir
     assert sale["size"] == d("4.16")
 
 
-def test_41_if_such_a_fill_moves_take_profit_above_the_book_price_the_cycle_stays_open() -> None:
+def test_if_such_a_fill_moves_take_profit_above_the_book_price_the_cycle_stays_open() -> None:
     live = Live()
     live.start()
     passed = minute(at(60), low="99")
@@ -245,7 +245,7 @@ def test_41_if_such_a_fill_moves_take_profit_above_the_book_price_the_cycle_stay
     assert "take-profit is now 100.17641597" in str(decision["reason"])
 
 
-def test_44_the_liquidation_price_uses_5_percent_maintenance_margin_and_the_cross_margin_formula() -> None:
+def test_the_liquidation_price_uses_5_percent_maintenance_margin_and_the_cross_margin_formula() -> None:
     live = Live()
     live.start()
     live.step(at_price(at(2), "95.7"))
@@ -269,7 +269,7 @@ def test_44_the_liquidation_price_uses_5_percent_maintenance_margin_and_the_cros
     assert d("40") < liquidation < d("41")
 
 
-def test_42_funding_a_long_pays_at_a_positive_rate_and_receives_at_a_negative_one() -> None:
+def test_funding_a_long_pays_at_a_positive_rate_and_receives_at_a_negative_one() -> None:
     live = Live()
     live.start()
     hour = NOW.replace(minute=0) + timedelta(hours=1)
@@ -295,7 +295,7 @@ def test_funding_is_paid_once_per_hour_and_only_while_a_position_is_open() -> No
     assert len(live.rows("funding_payments")) == 1
 
 
-def test_45_equity_is_start_plus_closed_plus_open_minus_fees_plus_funding_to_the_last_digit() -> None:
+def test_equity_is_start_plus_closed_plus_open_minus_fees_plus_funding_to_the_last_digit() -> None:
     live = Live()
     live.start()
     live.step(at_price(at(2), "100.7"))
@@ -314,7 +314,7 @@ def test_45_equity_is_start_plus_closed_plus_open_minus_fees_plus_funding_to_the
     assert live.rows("ledger_entries")[-1]["balance_after"] == live.trader.cash
 
 
-def test_46_a_full_cycle_checked_by_hand_entry_three_averaging_fills_funding_take_profit() -> None:
+def test_a_full_cycle_checked_by_hand_entry_three_averaging_fills_funding_take_profit() -> None:
     """The numbers below were worked out by hand with exact fractions, not with the engine."""
     live = Live()
     live.start()
@@ -339,7 +339,7 @@ def test_46_a_full_cycle_checked_by_hand_entry_three_averaging_fills_funding_tak
     assert live.rows("ledger_entries")[-1]["balance_after"] == d("10007.943779881")
 
 
-def test_47_every_fill_and_funding_payment_saves_the_data_needed_to_check_it_again() -> None:
+def test_every_fill_and_funding_payment_saves_the_data_needed_to_check_it_again() -> None:
     live = Live()
     live.step(book(at(0), asks=[("100", "1"), ("100.5", DEEP)], bids=[("99.9", DEEP)]))
     live.step(at_price(at(2), "100"), candles=[minute(at(60), low="99")])
@@ -369,7 +369,7 @@ def test_47_every_fill_and_funding_payment_saves_the_data_needed_to_check_it_aga
     assert payment["position_size"] == d("4.15")
 
 
-def test_18_new_settings_apply_from_the_next_cycle_the_current_cycle_keeps_its_grid() -> None:
+def test_new_settings_apply_from_the_next_cycle_the_current_cycle_keeps_its_grid() -> None:
     live = Live()
     live.start()
     wider = replace(PARAMS, take_profit=d("0.01"), order_count=6)

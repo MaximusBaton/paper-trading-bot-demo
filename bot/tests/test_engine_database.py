@@ -44,7 +44,7 @@ def clean_live(admin_db: Connection) -> Iterator[None]:
     clean()
 
 
-def test_t04_62_mysql_lets_only_one_engine_hold_the_live_account(clean_live: None) -> None:
+def test_t04_mysql_lets_only_one_engine_hold_the_live_account(clean_live: None) -> None:
     first, second = DbStore(connect()), DbStore(connect())
     clock = FixedClock(T0)
     Engine(first, FakeMarket(clock), clock).start()
@@ -63,7 +63,7 @@ def test_t04_62_mysql_lets_only_one_engine_hold_the_live_account(clean_live: Non
     second.connection.close()
 
 
-def test_t04_62_the_run_command_of_a_second_copy_writes_an_event_and_exits_with_1(
+def test_t04_the_run_command_of_a_second_copy_writes_an_event_and_exits_with_1(
     clean_live: None, admin_db: Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     first = DbStore(connect())

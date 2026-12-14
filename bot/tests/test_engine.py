@@ -216,7 +216,7 @@ def cash_from_ledger(bot: Bot) -> Decimal:
 # Restarts (T02, T03, T04)
 
 
-def test_t02_60_a_restart_mid_cycle_restores_position_average_and_the_remaining_orders() -> None:
+def test_t02_a_restart_mid_cycle_restores_position_average_and_the_remaining_orders() -> None:
     bot = Bot().started()
     bot.at(levels(bot)[1] - d("0.01"))
     before = bot.trader.cycle
@@ -244,7 +244,7 @@ def before_cash(bot: Bot) -> Decimal:
     return bot.trader.cash
 
 
-def test_t03_61_a_crash_between_a_fill_and_its_commit_gives_no_second_entry_and_no_double_fill() -> None:
+def test_t03_a_crash_between_a_fill_and_its_commit_gives_no_second_entry_and_no_double_fill() -> None:
     bot = Bot().started()
     level = levels(bot)[0]
     bot.market.set(level - d("0.01"))
@@ -262,7 +262,7 @@ def test_t03_61_a_crash_between_a_fill_and_its_commit_gives_no_second_entry_and_
     assert bot.trader.cash == cash_from_ledger(bot)
 
 
-def test_t03_61_an_error_in_the_middle_of_a_pass_is_rolled_back_and_the_state_read_again(
+def test_t03_an_error_in_the_middle_of_a_pass_is_rolled_back_and_the_state_read_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bot = Bot().started()
@@ -288,7 +288,7 @@ def test_t03_61_an_error_in_the_middle_of_a_pass_is_rolled_back_and_the_state_re
     assert len(bot.rows("events", type="engine_error")) == 1
 
 
-def test_t04_62_a_second_copy_is_refused() -> None:
+def test_t04_a_second_copy_is_refused() -> None:
     bot = Bot()
     with pytest.raises(SecondCopy):
         Engine(bot.store, bot.market, bot.clock).start()
@@ -309,7 +309,7 @@ def downtime(bot: Bot, span: timedelta, path: list[tuple[timedelta, Decimal]]) -
     return start
 
 
-def test_t05_63_after_hours_down_passed_levels_fill_by_1_minute_candles_and_take_profit_only_at_the_current_price() -> (
+def test_t05_after_hours_down_passed_levels_fill_by_1_minute_candles_and_take_profit_only_at_the_current_price() -> (
     None
 ):
     bot = Bot().started()
@@ -386,7 +386,7 @@ def test_a_stop_reached_while_down_is_not_executed_at_that_price_but_at_the_curr
     assert "sold at the current price" in caught_up
 
 
-def test_t06_64_downtime_longer_than_the_1_minute_history_stops_and_asks_a_person() -> None:
+def test_t06_downtime_longer_than_the_1_minute_history_stops_and_asks_a_person() -> None:
     bot = Bot().started()
     first = levels(bot)[0]
     start = bot.clock.now()
@@ -410,7 +410,7 @@ def test_t06_64_downtime_longer_than_the_1_minute_history_stops_and_asks_a_perso
     assert len(bot.rows("fills")) == 1
 
 
-def test_t06_65_after_resume_levels_fill_from_the_candles_there_are_funding_covers_all_hours_and_the_gap_is_named() -> (
+def test_t06_after_resume_levels_fill_from_the_candles_there_are_funding_covers_all_hours_and_the_gap_is_named() -> (
     None
 ):
     bot = Bot().started()
@@ -474,7 +474,7 @@ def test_without_fresh_candles_before_take_profit_nothing_closes_and_the_next_st
 # Heartbeat and commands (T17, T18)
 
 
-def test_66_the_heartbeat_is_written_at_least_every_5_seconds_also_while_the_exchange_is_down() -> None:
+def test_the_heartbeat_is_written_at_least_every_5_seconds_also_while_the_exchange_is_down() -> None:
     bot = Bot()
     beats = []
     for second in range(100):
@@ -489,7 +489,7 @@ def test_66_the_heartbeat_is_written_at_least_every_5_seconds_also_while_the_exc
     ]
 
 
-def test_t18_67_commands_are_read_every_second_each_runs_once_and_is_marked() -> None:
+def test_t18_commands_are_read_every_second_each_runs_once_and_is_marked() -> None:
     bot = Bot().started()
     pause = bot.command("pause")
     bot.tick(every=SECOND)
@@ -505,7 +505,7 @@ def test_t18_67_commands_are_read_every_second_each_runs_once_and_is_marked() ->
     assert bot.rows("bot_commands", id=unknown)[0]["status"] == "refused"
 
 
-def test_68_pause_lets_the_cycle_finish_and_starts_no_new_one_also_after_a_restart() -> None:
+def test_pause_lets_the_cycle_finish_and_starts_no_new_one_also_after_a_restart() -> None:
     bot = Bot().started()
     cycle = bot.trader.cycle
     assert cycle is not None
@@ -526,7 +526,7 @@ def test_68_pause_lets_the_cycle_finish_and_starts_no_new_one_also_after_a_resta
     assert bot.trader.cycle is not None and bot.trader.cycle.number == 2
 
 
-def test_t10_t13_t21_69_resume_starts_no_cycle_while_the_cause_remains() -> None:
+def test_t10_t13_t21_resume_starts_no_cycle_while_the_cause_remains() -> None:
     bot = Bot()
     bot.command("pause")
     bot.tick()
@@ -582,7 +582,7 @@ def test_a_refusal_that_passes_by_itself_is_not_announced() -> None:
 # Emergency stop (T14)
 
 
-def test_t14_70_emergency_stop_cancels_the_grid_closes_at_market_and_forbids_new_cycles() -> None:
+def test_t14_emergency_stop_cancels_the_grid_closes_at_market_and_forbids_new_cycles() -> None:
     bot = Bot().started()
     bot.at(levels(bot)[0] - d("0.01"))
     command = bot.command("emergency_stop")
@@ -602,7 +602,7 @@ def test_t14_70_emergency_stop_cancels_the_grid_closes_at_market_and_forbids_new
     assert bot.state()["hold_reason"] == "emergency_stop"
 
 
-def test_t14_71_emergency_stop_survives_a_restart_and_only_resume_lifts_it() -> None:
+def test_t14_emergency_stop_survives_a_restart_and_only_resume_lifts_it() -> None:
     bot = Bot().started()
     bot.market.bid_size = d("0.1")
     bot.command("emergency_stop")
@@ -629,7 +629,7 @@ def test_t14_71_emergency_stop_survives_a_restart_and_only_resume_lifts_it() -> 
     assert bot.trader.cycle is not None and bot.trader.cycle.number == 2
 
 
-def test_t14_72_a_second_emergency_stop_changes_nothing() -> None:
+def test_t14_a_second_emergency_stop_changes_nothing() -> None:
     bot = Bot().started()
     bot.command("emergency_stop")
     second = bot.command("emergency_stop")
@@ -641,7 +641,7 @@ def test_t14_72_a_second_emergency_stop_changes_nothing() -> None:
     assert len(bot.rows("fills", side="sell")) == 1
 
 
-def test_73_with_the_exchange_down_the_grid_is_cancelled_at_once_and_the_sale_retried_until_it_works() -> None:
+def test_with_the_exchange_down_the_grid_is_cancelled_at_once_and_the_sale_retried_until_it_works() -> None:
     bot = Bot().started()
     bot.market.down = True
     bot.command("emergency_stop")
@@ -675,7 +675,7 @@ def fall(bot: Bot, to: int, step: int = 2) -> None:
         bot.at(d(price), ticks=2)
 
 
-def test_t19_74_75_one_event_per_threshold_and_from_30_percent_no_new_cycle_while_the_position_stays() -> None:
+def test_t19_one_event_per_threshold_and_from_30_percent_no_new_cycle_while_the_position_stays() -> None:
     bot = Bot().started()
     fall(bot, 44)
     bot.at(d(44), ticks=30)
@@ -695,7 +695,7 @@ def test_t19_74_75_one_event_per_threshold_and_from_30_percent_no_new_cycle_whil
     assert bot.trader.cycle is None
 
 
-def test_76_after_resume_lifts_the_block_thresholds_count_from_equity_at_that_moment() -> None:
+def test_after_resume_lifts_the_block_thresholds_count_from_equity_at_that_moment() -> None:
     bot = Bot().started()
     fall(bot, 44)
     assert bot.trader.hold is not None and bot.trader.hold[0] == "drawdown"
@@ -715,7 +715,7 @@ def test_76_after_resume_lifts_the_block_thresholds_count_from_equity_at_that_mo
     assert len(events) == 4 and events[-1]["message"].startswith("Drawdown reached 10%")
 
 
-def test_t20_77_stop_loss_closes_through_the_book_records_the_loss_and_the_next_cycle_waits_for_a_person() -> None:
+def test_t20_stop_loss_closes_through_the_book_records_the_loss_and_the_next_cycle_waits_for_a_person() -> None:
     bot = Bot(params=StrategyParams(stop_loss=d("0.4"))).started()
     cycle = bot.trader.cycle
     assert cycle is not None and cycle.stop_price is not None
@@ -811,7 +811,7 @@ def saved_prices() -> Iterator[Decimal]:
         yield from (candle.open, candle.low, candle.high, candle.close)
 
 
-def test_78_memory_does_not_grow_over_a_long_run_on_saved_data() -> None:
+def test_memory_does_not_grow_over_a_long_run_on_saved_data() -> None:
     """The saved 15-minute prices, four points per candle, ticks every 75 s. After 4 days (funding remembers 3),
     another 4 days may add no more than one open grid's worth: a leak of anything per cycle would be bigger."""
     store = ForgetfulStore()
