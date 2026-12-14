@@ -128,4 +128,32 @@ class AdminPanelTest extends TestCase
             $this->assertStringContainsString('animation: { duration: 0 }', $options);
         }
     }
+
+    /** @return array<string, array{string}> */
+    public static function runs(): array
+    {
+        return ['replay' => ['replay'], 'stress' => ['stress']];
+    }
+
+    #[DataProvider('runs')]
+    public function test_the_price_is_the_thickest_line_drawn_over_the_grid_and_unlike_the_average_price(string $account): void
+    {
+        $this->loadEngineRows();
+        $chart = new PriceChart;
+        $chart->pageFilters = ['account' => $account];
+        /** @var array{datasets: list<array<string, mixed>>} $data */
+        $data = (new \ReflectionMethod($chart, 'getData'))->invoke($chart);
+        $price = $data['datasets'][0];
+        $others = array_slice($data['datasets'], 1);
+
+        $this->assertSame('Price', $price['label']);
+        $this->assertNotEmpty($others);
+        $this->assertSame(-1, $price['order'], 'drawn last, over the grid lines');
+        foreach ($others as $line) {
+            $this->assertGreaterThan($line['borderWidth'], $price['borderWidth'], $line['label']);
+        }
+        $average = array_values(array_filter($others, fn (array $line): bool => str_starts_with($line['label'], 'Average price')));
+        $this->assertCount(1, $average);
+        $this->assertNotSame($price['borderColor'], $average[0]['borderColor']);
+    }
 }

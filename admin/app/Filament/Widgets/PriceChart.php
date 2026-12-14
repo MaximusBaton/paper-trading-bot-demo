@@ -41,7 +41,7 @@ class PriceChart extends ChartWidget
 
     public function getDescription(): string
     {
-        return 'Candle closes, times in UTC. Lilac: filled grid orders. Dashed: waiting orders. White: average price. Green: take-profit.';
+        return 'Candle closes, times in UTC. Thick white: price. Lilac: filled grid orders. Dashed grey: waiting orders. Solid grey: average price. Green: take-profit.';
     }
 
     protected function getType(): string
@@ -93,9 +93,11 @@ class PriceChart extends ChartWidget
         $datasets = [[
             'label' => 'Price',
             'data' => $points->map(fn (Candle $candle): string => Num::exact($candle->close))->all(),
-            'borderColor' => $c['muted'],
-            'backgroundColor' => $c['muted'],
-            'borderWidth' => 1.5,
+            // The thickest and lightest line, drawn over the grid, so it reads first.
+            'borderColor' => $c['text'],
+            'backgroundColor' => $c['text'],
+            'borderWidth' => 3,
+            'order' => -1,
             'pointRadius' => 0,
             'fill' => false,
             'tension' => 0,
@@ -112,13 +114,13 @@ class PriceChart extends ChartWidget
                 $lowest = $price;
                 $datasets[] = $order->status === 'filled'
                     ? $line('Filled grid orders', $price, $c['accent'])
-                    : $line('Waiting grid orders', $price, $c['muted'], dashed: true, width: 1);
+                    : $line('Waiting grid orders', $price, $c['muted'].'99', dashed: true, width: 1); // 60% opaque: behind the price
             }
             if ($cycle->entry_price !== null && $orders->where('level', 0)->isEmpty()) {
                 $datasets[] = $line('Filled grid orders', $cycle->entry_price, $c['accent']);
             }
             if ($cycle->average_price !== null) {
-                $datasets[] = $line('Average price '.Num::price($cycle->average_price), $cycle->average_price, $c['text'], width: 2);
+                $datasets[] = $line('Average price '.Num::price($cycle->average_price), $cycle->average_price, $c['muted'], width: 2);
             }
             if ($cycle->take_profit_price !== null) {
                 $datasets[] = $line('Take-profit '.Num::price($cycle->take_profit_price), $cycle->take_profit_price, $c['success'], width: 2);
