@@ -34,7 +34,8 @@ invented `stress` run below shows one.
 
 ## Screenshots
 
-The overview of the live account: the price with the grid levels of the current cycle, equity, results.
+The overview of the Replay account at the end of the saved HYPE history: the price with the grid levels of the last
+cycle, equity over the whole run, results.
 
 ![Overview with the grid chart](docs/screenshots/overview.png)
 
