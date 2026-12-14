@@ -184,7 +184,7 @@ class TelegramTest extends TestCase
         $this->assertSame(['engine_offline', 'engine_back'], TelegramMessage::query()->orderBy('id')->pluck('kind')->all());
     }
 
-    public function test_market_data_older_than_a_minute_is_announced_once(): void
+    public function test_t08_market_data_older_than_a_minute_is_announced_once(): void
     {
         Queue::fake();
         $this->liveState(heartbeatSecondsAgo: 1, bookSecondsAgo: 20);

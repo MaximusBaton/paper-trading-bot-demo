@@ -9,7 +9,10 @@ use App\Filament\Widgets\NowStats;
 use App\Filament\Widgets\PriceChart;
 use App\Filament\Widgets\ResultStats;
 use App\Models\User;
+use App\Trading\AccountView;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\LoadsEngineRows;
@@ -68,6 +71,32 @@ class AdminPanelTest extends TestCase
             ->assertDontSee('win rate');
         Livewire::test(PriceChart::class, $filters)->assertOk();
         Livewire::test(EquityChart::class, $filters)->assertOk();
+    }
+
+    public function test_t17_the_overview_shows_an_engine_without_a_recent_heartbeat_as_offline(): void
+    {
+        $this->loadEngineRows();
+        $this->actingAs(User::factory()->admin()->create());
+        $live = ['pageFilters' => ['account' => 'live']];
+        $now = CarbonImmutable::now('UTC');
+        $heartbeat = fn (int $secondsAgo) => DB::table('engine_state')->updateOrInsert(['account' => 'live'], [
+            'status' => 'running',
+            'heartbeat_at' => $now->subSeconds($secondsAgo),
+            'book_at' => $now,
+            'candles_at' => $now,
+            'exchange_ok' => true,
+            'updated_at' => $now,
+        ]);
+
+        $heartbeat(AccountView::OFFLINE_AFTER_SECONDS + 5);
+        Livewire::test(AccountStatus::class, $live)
+            ->assertSee('offline')
+            ->assertSee('It is not trading.');
+
+        $heartbeat(1);
+        Livewire::test(AccountStatus::class, $live)
+            ->assertSee('running')
+            ->assertDontSee('It is not trading.');
     }
 
     public function test_the_stress_account_is_marked_as_invented(): void

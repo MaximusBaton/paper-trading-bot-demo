@@ -30,7 +30,6 @@ Each has a test with its code in the test's name.
 | T12 | The whole grid has filled and the price keeps falling | No new orders; "grid exhausted", an alert, the loss and funding paid are shown |
 | T13 | Settings riskier than allowed: grid above 1x of capital, or liquidation inside the grid | No cycle; the reason with numbers. The limit changes only in the settings |
 | T14 | Emergency stop | Grid orders cancelled, position closed at market, no new cycles; survives a restart; pressing again is harmless |
-| T15 | — | Dropped: the Telegram bot only sends notifications and reads nothing, so a stranger has nothing to send it. The bot is controlled only in the admin panel |
 | T16 | Telegram or the admin panel is down | Trading goes on; notifications wait in the queue |
 | T17 | The engine crashed or hangs | The admin panel notices the old heartbeat, shows `offline` and warns |
 | T18 | A command is sent but not handled yet | Shown as requested, not as done; each command runs once |

@@ -177,6 +177,25 @@ def test_t11_37_a_fall_through_several_levels_between_reads_fills_all_of_them() 
     assert (saved["filled_levels"], saved["take_profit_price"]) == (3, d("99.39828908"))
 
 
+def test_t12_once_the_whole_grid_has_filled_no_order_is_left_and_grid_exhausted_is_announced_once() -> None:
+    live = Live()
+    live.start()
+    live.step(at_price(at(2), "64"))
+    cycle = live.trader.cycle
+    assert cycle is not None
+    assert len(live.buys()) == PARAMS.order_count
+    assert cycle.open_orders == []
+
+    live.step(at_price(at(4), "60"))
+    live.step(at_price(at(6), "50"))
+    assert len(live.buys()) == PARAMS.order_count, "no orders below the last level"
+    assert live.rows("cycles")[0]["status"] == "open"
+    assert live.rows("cycles")[0]["grid_exhausted_at"] == at(2)
+    events = live.rows("events", type="grid_exhausted")
+    assert len(events) == 1
+    assert events[0]["message"].startswith("All 12 orders of cycle 1 have filled; no orders below 65")
+
+
 def test_t01_38_a_level_fills_only_once_while_the_price_hovers_around_it() -> None:
     live = Live()
     live.start()
@@ -368,7 +387,7 @@ def test_18_new_settings_apply_from_the_next_cycle_the_current_cycle_keeps_its_g
     assert [p["take_profit"] for p in saved] == ["0.006", "0.01"]
 
 
-def test_e_nothing_is_filled_or_closed_on_stale_data() -> None:
+def test_t08_nothing_is_filled_or_closed_on_stale_data() -> None:
     live = Live()
     live.step(at_price(at(0), "100"), stale=True)
     assert live.trader.cycle is None

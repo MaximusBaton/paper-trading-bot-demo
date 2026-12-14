@@ -122,7 +122,7 @@ rule — is written down in [docs/contract.md](docs/contract.md).
 | Emergency stop | Grid cancelled, position sold at market, no new cycle until Resume, also after a restart | [`test_t14_70_…`](bot/tests/test_engine.py) |
 | Telegram or the admin panel is down | Trading goes on; notifications wait and go out later | [`test_t16_…`](admin/tests/Feature/TelegramTest.php) |
 
-All 21 situations, T01–T21, are in [docs/contract.md](docs/contract.md); each has a test with its code in the name.
+Every situation in the table in [docs/contract.md](docs/contract.md) has a test with its code in the name.
 
 ## How paper fills are calculated
 
