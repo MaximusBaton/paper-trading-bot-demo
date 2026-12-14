@@ -153,10 +153,12 @@ The code was written by AI (Claude) and is checked by tests, not by a line-by-li
   that it is found. It runs in CI, once a day, and from the Reconciliation page.
 - **The same Replay twice.** CI runs the Replay on the same saved candles twice and checks that the results are
   identical, then checks each run with `paper:verify`.
-- **A short live run.** The engine ran on live market data with restarts, a second copy, a database outage and an
-  emergency stop; `paper:verify live` found no differences.
+- **A live run.** The engine ran on live market data with restarts, a second copy, a database outage and an
+  emergency stop, then about 8 hours overnight on its own, without a restart or an error; `paper:verify live`
+  found no differences.
 
-Not verified: long unattended running. The live engine has run for about an hour, not for days or weeks.
+Not verified: running for days or weeks. The longest unattended live run was about 8 hours, the night of
+Dec 13, 2026.
 
 ## Going live
 
