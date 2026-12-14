@@ -104,7 +104,7 @@ def test_t18_a_command_added_by_the_admin_panel_is_handled_on_mysql(clean_live: 
     store.connection.close()
 
 
-def test_g_mysql_going_away_mid_pass_reconnects_and_writes_nothing_twice(
+def test_mysql_going_away_mid_pass_reconnects_and_writes_nothing_twice(
     clean_live: None,
     admin_db: Connection,
     engine_db: Connection,

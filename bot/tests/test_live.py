@@ -280,7 +280,7 @@ def test_42_funding_a_long_pays_at_a_positive_rate_and_receives_at_a_negative_on
     assert live.rows("ledger_entries", kind="funding")[1]["amount"] == d("0.0184")
 
 
-def test_b_funding_is_paid_once_per_hour_and_only_while_a_position_is_open() -> None:
+def test_funding_is_paid_once_per_hour_and_only_while_a_position_is_open() -> None:
     live = Live()
     hour = NOW.replace(minute=0) + timedelta(hours=1)
     assert not live.trader.pay_funding(NOW.replace(minute=0), d("0.0000125"), d("100"), "oracle")
@@ -404,7 +404,7 @@ def test_t08_nothing_is_filled_or_closed_on_stale_data() -> None:
     assert nothing[0]["decided_at"] == at(0) and nothing[1]["decided_at"] == at(2)
 
 
-def test_f_take_profit_with_a_short_book_keeps_the_position_open_says_why_once_and_tries_again() -> None:
+def test_take_profit_with_a_short_book_keeps_the_position_open_says_why_once_and_tries_again() -> None:
     live = Live()
     live.start()
     short = book(at(2), asks=[("101", DEEP)], bids=[("100.7", "1")])
@@ -417,7 +417,7 @@ def test_f_take_profit_with_a_short_book_keeps_the_position_open_says_why_once_a
     assert live.trader.cycle is None
 
 
-def test_f_a_stop_with_a_short_book_keeps_trying_even_after_the_price_comes_back() -> None:
+def test_a_stop_with_a_short_book_keeps_trying_even_after_the_price_comes_back() -> None:
     live = Live(params=replace(PARAMS, stop_loss=d("0.4")))
     live.start()
     live.step(at_price(at(2), "64.99"))
@@ -441,7 +441,7 @@ def test_f_a_stop_with_a_short_book_keeps_trying_even_after_the_price_comes_back
     assert live.rows("fills", side="sell")[0]["price"] == d("62")
 
 
-def test_c_levels_the_price_passed_fill_before_a_stop_closes_the_position() -> None:
+def test_levels_the_price_passed_fill_before_a_stop_closes_the_position() -> None:
     live = Live(params=replace(PARAMS, stop_loss=d("0.4")))
     live.start()
     live.step(at_price(at(2), "59"))

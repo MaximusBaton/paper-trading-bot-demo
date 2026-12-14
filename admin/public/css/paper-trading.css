@@ -83,7 +83,7 @@
     font-weight: 500;
 }
 
-/* Filled buttons: dark text on the light section 6 colors. Filament's white on its 600 shade is about 3.5:1,
+/* Filled buttons: dark text on the light colors of the palette. Filament's white on its 600 shade is about 3.5:1,
    below the 4.5:1 the design asks for; #121830 on these colors is 6.8:1 or more. */
 .dark .fi-btn.fi-color-primary:not(.fi-outlined) { background-color: #A99BFF; color: #121830; }
 .dark .fi-btn.fi-color-success:not(.fi-outlined) { background-color: #4CC38A; color: #121830; }

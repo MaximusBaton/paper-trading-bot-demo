@@ -346,7 +346,7 @@ def test_t05_63_after_hours_down_passed_levels_fill_by_1_minute_candles_and_take
     assert sale["filled_at"] == bot.clock.now() - 2 * SECOND
 
 
-def test_b_funding_is_paid_once_for_every_hour_of_the_downtime_with_a_position() -> None:
+def test_funding_is_paid_once_for_every_hour_of_the_downtime_with_a_position() -> None:
     bot = Bot().started()
     downtime(bot, 3 * HOUR, [])
     bot.tick(5)
@@ -356,7 +356,7 @@ def test_b_funding_is_paid_once_for_every_hour_of_the_downtime_with_a_position()
     assert len({row["cycle_id"] for row in payments}) == 1
 
 
-def test_b_the_hour_just_before_a_long_downtime_is_paid_too() -> None:
+def test_the_hour_just_before_a_long_downtime_is_paid_too() -> None:
     bot = Bot().started()
     hour = T0.replace(minute=0, second=0) + HOUR
     # Down 10 seconds after the hour: its rate was not read yet.
@@ -369,7 +369,7 @@ def test_b_the_hour_just_before_a_long_downtime_is_paid_too() -> None:
     assert {row["price_source"] for row in payments} == {"candle_close"}
 
 
-def test_d_a_stop_reached_while_down_is_not_executed_at_that_price_but_at_the_current_one() -> None:
+def test_a_stop_reached_while_down_is_not_executed_at_that_price_but_at_the_current_one() -> None:
     params = StrategyParams(stop_loss=d("0.4"))
     bot = Bot(params=params).started()
     cycle = bot.trader.cycle
@@ -453,7 +453,7 @@ def test_without_a_position_a_long_downtime_needs_no_person() -> None:
     assert bot.trader.cycle is not None
 
 
-def test_owner_7_without_fresh_candles_before_take_profit_nothing_closes_and_the_next_step_tries_again() -> None:
+def test_without_fresh_candles_before_take_profit_nothing_closes_and_the_next_step_tries_again() -> None:
     bot = Bot().started()
     cycle = bot.trader.cycle
     assert cycle is not None
@@ -733,7 +733,7 @@ def test_t20_77_stop_loss_closes_through_the_book_records_the_loss_and_the_next_
     assert bot.trader.cycle is not None
 
 
-# Funding attribution (owner's rule 5)
+# Funding goes to the cycle that held the position at the hour
 
 
 def test_funding_goes_to_the_cycle_open_at_the_hour_even_if_it_closed_before_the_payment() -> None:
@@ -757,7 +757,7 @@ def test_funding_goes_to_the_cycle_open_at_the_hour_even_if_it_closed_before_the
     assert row["result"] == trade - fees + total
 
 
-def test_b_funding_is_paid_once_per_hour_across_a_restart_with_the_oracle_price_and_only_with_a_position() -> None:
+def test_funding_is_paid_once_per_hour_across_a_restart_with_the_oracle_price_and_only_with_a_position() -> None:
     bot = Bot()
     bot.market.listed = False
     bot.run(30 * MINUTE)

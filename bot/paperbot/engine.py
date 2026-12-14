@@ -162,7 +162,8 @@ class Engine:
         except Exception as error:
             if connection_lost(error):
                 raise
-            # Owner's rule 6: nothing of this pass is kept, the state comes from the database again.
+            # An error mid-pass: nothing of this pass is kept, and the state is read from the database again,
+            # not taken from memory.
             self.store.rollback()
             self.health = health
             self.restore()
@@ -372,8 +373,8 @@ class Engine:
         return found.close
 
     def _funding(self, now: datetime, trader: Trader) -> None:
-        """The rate of each full hour with a position, once the exchange has it (owner's rule 5: also when the
-        cycle has closed since)."""
+        """The rate of each full hour with a position, once the exchange has it. It is paid by the cycle that held
+        the position at the hour, also when that cycle has closed since."""
         for hour in (_hour(now) - timedelta(hours=1), _hour(now)):
             # The rate's own time is a few milliseconds after the hour.
             held = trader.cycle_held_at(hour) or trader.cycle_held_at(hour + timedelta(seconds=1))

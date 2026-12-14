@@ -146,7 +146,7 @@ def test_a_liquidation_in_replay_closes_records_the_loss_and_waits_for_a_person(
     assert (state["hold_reason"], state["status"]) == ("liquidation", "stopped")
 
 
-def test_h_a_cycle_still_open_at_the_end_stays_open_and_counts_in_equity_and_totals() -> None:
+def test_a_cycle_still_open_at_the_end_stays_open_and_counts_in_equity_and_totals() -> None:
     store, trader = run([FLAT, ("100", "100", "90", "90"), ("90", "90", "90", "90")])
     (cycle,) = store.rows("cycles")
     assert cycle["status"] == "open"
@@ -179,7 +179,7 @@ def test_43_b_replay_funding_uses_the_previous_candle_close_once_per_hour_on_the
     assert len(store.rows("ledger_entries", kind="funding")) == 3
 
 
-def test_b_no_funding_without_a_position() -> None:
+def test_no_funding_without_a_position() -> None:
     rates = [FundingRate(T0 + timedelta(hours=h), d("0.0000125")) for h in (0, 1)]
     store, trader = run([FLAT] * 8, funding=rates, capital="100")
     assert trader.cycle is None
